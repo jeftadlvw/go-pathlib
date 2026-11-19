@@ -8,7 +8,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -21,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/jeftadlvw/go-pathlib/pathlib"
+	"github.com/jeftadlvw/go-pathlib/tools/internal/manifest"
 )
 
 var (
@@ -30,47 +30,10 @@ var (
 	// errBuildConstraints is returned for a source file with build constraints,
 	// which cannot hold for a single-file bundle.
 	errBuildConstraints = errors.New("carries build constraints, cannot merge into a single file")
+	// errPackageDocs is returned when more than one file carries a package doc,
+	// because a bundle holds exactly one.
+	errPackageDocs = errors.New("both carry a package doc")
 )
-
-// Manifest is the schema of bundle.json. It names the groups with their
-// filename prefixes, the artifacts to emit, and how to render the license
-// preamble.
-type Manifest struct {
-	// Package is the package name of every artifact.
-	Package string `json:"package"`
-
-	// SourceDir is the directory of the source files.
-	SourceDir string `json:"sourceDir"`
-
-	// DistDir is the directory the artifacts are written to.
-	DistDir string `json:"distDir"`
-
-	// License is the SPDX identifier of the license.
-	License string `json:"license"`
-
-	// LicenseMode is "full" for the whole license text, or "spdx" for its
-	// identifier alone.
-	LicenseMode string `json:"licenseMode"`
-
-	// LicenseFile is the file of the license text.
-	LicenseFile string `json:"licenseFile"`
-
-	// Groups maps each group name to the filename prefix of its files.
-	Groups map[string]string `json:"groups"`
-
-	// Artifacts are the bundles to emit.
-	Artifacts []Artifact `json:"artifacts"`
-}
-
-// Artifact is one emitted single-file bundle. It holds the files of its groups
-// and is written to <dist>/<Name>/pathlib.go.
-type Artifact struct {
-	// Name is the directory of the artifact below the dist directory.
-	Name string `json:"name"`
-
-	// Groups are the groups whose files the artifact holds.
-	Groups []string `json:"groups"`
-}
 
 // source is the part of one source file that goes into a bundle.
 type source struct {
@@ -80,6 +43,10 @@ type source struct {
 	doc string
 	// body is everything after the import block, verbatim.
 	body string
+	// license is the license block of a vendored file.
+	license vendoredLicense
+	// vendored reports whether the file is vendored and carries license.
+	vendored bool
 }
 
 func main() {
@@ -88,22 +55,16 @@ func main() {
 		manifestPath = os.Args[1]
 	}
 
-	raw, err := pathlib.ReadFileToString(pathlib.NewPath(manifestPath))
+	m, err := manifest.LoadBundle(pathlib.NewPath(manifestPath))
 	if err != nil {
-		log.Fatalf("read manifest: %v", err)
-	}
-
-	var m Manifest
-	err = json.Unmarshal([]byte(raw), &m)
-	if err != nil {
-		log.Fatalf("parse manifest: %v", err)
+		log.Fatalf("manifest: %v", err)
 	}
 
 	srcDir := pathlib.NewPath(m.SourceDir)
 	distDir := pathlib.NewPath(m.DistDir)
 
 	for _, art := range m.Artifacts {
-		files, err := gatherFiles(srcDir, &m, art.Groups)
+		files, err := gatherFiles(srcDir, m, art.Groups)
 		if err != nil {
 			log.Fatalf("artifact %q: gather files: %v", art.Name, err)
 		}
@@ -111,7 +72,7 @@ func main() {
 			log.Fatalf("artifact %q: no source files matched groups %v", art.Name, art.Groups)
 		}
 
-		content, err := merge(files, &m)
+		content, err := merge(files, m)
 		if err != nil {
 			log.Fatalf("artifact %q: %v", art.Name, err)
 		}
@@ -130,7 +91,7 @@ func main() {
 
 // gatherFiles globs the non-test source files of every named group,
 // de-duplicated and sorted for reproducible output.
-func gatherFiles(srcDir *pathlib.Path, m *Manifest, groups []string) ([]*pathlib.Path, error) {
+func gatherFiles(srcDir *pathlib.Path, m *manifest.Bundle, groups []string) ([]*pathlib.Path, error) {
 	seen := map[string]bool{}
 	var files []*pathlib.Path
 
@@ -164,28 +125,50 @@ func gatherFiles(srcDir *pathlib.Path, m *Manifest, groups []string) ([]*pathlib
 // clause and imports verbatim. It unions their imports and prepends the license
 // preamble and the package doc. Whole files are merged, so every unioned import
 // is still used, and no import needs pruning.
-func merge(files []*pathlib.Path, m *Manifest) (string, error) {
+//
+// The bodies of vendored files follow the others, grouped by component between
+// the code markers of m, and each group starts with the license of its
+// component.
+func merge(files []*pathlib.Path, m *manifest.Bundle) (string, error) {
 	fset := token.NewFileSet()
 	imports := map[string]string{} // import path (quoted) -> alias ("" if none)
-	pkgDoc := ""
+	pkgDoc, pkgDocFile := "", ""
+	components := vendoredComponents{}
 	var bodies []string
 
 	for _, fp := range files {
-		src, err := parseSource(fset, fp)
+		src, err := parseSource(fset, fp, m.Vendored)
 		if err != nil {
 			return "", err
 		}
 
 		maps.Copy(imports, src.imports)
 
-		// The package doc lives above the package clause in exactly one file.
-		if pkgDoc == "" {
-			pkgDoc = src.doc
+		if src.doc != "" {
+			if pkgDoc != "" {
+				return "", fmt.Errorf("%s and %s %w", pkgDocFile, fp.Base(), errPackageDocs)
+			}
+			pkgDoc, pkgDocFile = src.doc, fp.Base()
 		}
 
-		bodies = append(bodies, src.body)
+		if !src.vendored {
+			bodies = append(bodies, src.body)
+			continue
+		}
+
+		err = components.add(fp.Base(), src.license, src.body)
+		if err != nil {
+			return "", err
+		}
 	}
 
+	bodies = append(bodies, components.blocks(m.Vendored)...)
+
+	return render(m, pkgDoc, imports, bodies)
+}
+
+// render writes the bundle of the merged parts and formats it with gofmt.
+func render(m *manifest.Bundle, pkgDoc string, imports map[string]string, bodies []string) (string, error) {
 	var b strings.Builder
 	b.WriteString(preamble(m))
 	b.WriteString("\n")
@@ -211,8 +194,10 @@ func merge(files []*pathlib.Path, m *Manifest) (string, error) {
 }
 
 // parseSource reads the source file fp and splits it into its imports, package
-// doc, and body. A file with build constraints returns errBuildConstraints.
-func parseSource(fset *token.FileSet, fp *pathlib.Path) (source, error) {
+// doc, body, and the license block between the license markers of markers
+// above its package clause. A file with build constraints returns
+// errBuildConstraints.
+func parseSource(fset *token.FileSet, fp *pathlib.Path, markers manifest.Markers) (source, error) {
 	src, err := pathlib.ReadFileToString(fp)
 	if err != nil {
 		return source{}, fmt.Errorf("read %s: %w", fp.Base(), err)
@@ -237,6 +222,11 @@ func parseSource(fset *token.FileSet, fp *pathlib.Path) (source, error) {
 
 	if af.Doc != nil {
 		parsed.doc = src[offset(fset, af.Doc.Pos()):offset(fset, af.Doc.End())]
+	}
+
+	parsed.license, parsed.vendored, err = parseLicense(src[:offset(fset, af.Package)], markers)
+	if err != nil {
+		return source{}, fmt.Errorf("%s: %w", fp.Base(), err)
 	}
 
 	// Everything after the import block (or the package clause, if no
@@ -279,7 +269,7 @@ func writeImports(b *strings.Builder, imports map[string]string) {
 // preamble builds the generated-code marker and the license header. The header
 // is the full license text in "full" mode, and the SPDX identifier in "spdx"
 // mode or for a missing license file.
-func preamble(m *Manifest) string {
+func preamble(m *manifest.Bundle) string {
 	var b strings.Builder
 	b.WriteString("//\n")
 	b.WriteString("// Code generated by go-pathlib's tools/bundle. DO NOT EDIT.\n")
@@ -299,6 +289,7 @@ func preamble(m *Manifest) string {
 			}
 			return b.String()
 		}
+		//nolint:gosec // The license file comes from bundle.json of this repository, not from untrusted input.
 		log.Printf("license: %q unavailable, falling back to SPDX identifier", m.LicenseFile)
 	}
 
