@@ -92,8 +92,8 @@ func (p *Path) GlobContext(ctx context.Context, pattern string) ([]*Path, error)
 // directory.
 //
 // Directories below the deepest level pattern can match are not read. "*" and
-// "?" never match "/", so a pattern without "**" and character classes only
-// matches paths with as many names as the pattern. "*" reads this directory
+// "?" never match "/", so a pattern without "**", character classes, and
+// alternatives only matches paths with as many names as the pattern. "*" reads this directory
 // alone, and "src/*.go" reads this directory and its direct subdirectories.
 //
 // A missing path returns [ErrNotExist], and an existing non-directory returns
@@ -236,10 +236,10 @@ func (p *Path) ListDirs(recursive bool) ([]*Path, error) {
 
 // patternMaxDepth returns the number of names the paths matched by pattern can
 // have at most, or 0 if there is no limit. "*" and "?" never match "/", so
-// only "**" and character classes, which can match "/", match across
-// separators.
+// only "**", character classes, and alternatives, which can hold "/", match
+// paths with another number of names.
 func patternMaxDepth(pattern string) int {
-	if strings.Contains(pattern, "**") || strings.Contains(pattern, "[") {
+	if strings.ContainsAny(pattern, "[{") || strings.Contains(pattern, "**") {
 		return 0
 	}
 

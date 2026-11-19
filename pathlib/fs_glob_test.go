@@ -754,6 +754,9 @@ func TestGlob_InvalidInputFailsBeforeWalking(t *testing.T) {
 	_, err := dir.Glob("[")
 	require.ErrorIs(t, err, ErrBadPattern)
 
+	_, err = dir.Glob("{a")
+	require.ErrorIs(t, err, ErrBadPattern)
+
 	_, err = dir.GlobWithOptions("*", GlobOptions{Filter: 99})
 	require.ErrorIs(t, err, ErrInvalidFilter)
 }
@@ -826,6 +829,16 @@ func TestGlob_DepthPruning(t *testing.T) {
 		root := setup(t)
 		matches, _ := visitedWith(t, root, "a[^x]mid.txt")
 		require.Equal(t, []string{"a/mid.txt"}, matches)
+	})
+
+	t.Run("alternatives are not pruned", func(t *testing.T) {
+		t.Parallel()
+
+		// The alternatives hold one and three names, so the pattern matches
+		// paths of two and four names.
+		root := setup(t)
+		matches, _ := visitedWith(t, root, "{a,a/b/c}/*.txt")
+		require.Equal(t, []string{"a/b/c/deeper.txt", "a/mid.txt"}, matches)
 	})
 }
 

@@ -59,7 +59,7 @@ The only thing the library needs now is real-world usage in projects to catch mi
 `Next` features are planned and fixed on the roadmap for the next release(s). They extend and improve API semantics and internals and make the library more mature. `Future` features are planned, but not focussed on being implemented next per sé. They might, but are not prioritized.
 
 **Next**
-- [ ] doublestar (`**`) glob pattern matching using https://github.com/bmatcuk/doublestar
+- [ ] support of `os.Root`, so operations below a root never leave it
 
 **Future**
 - [ ] parallelize recursive filesystem walking and globbing
@@ -215,7 +215,8 @@ Most code ported from `os` and `filepath` keeps compiling after switching to `*P
 | `filepath.IsLocal` | `Path.IsLocal` | Applies the Windows rules on every platform, so a backslash separates names and Windows device names such as `NUL` are not local. A device name with an extension, such as `nul.txt`, is not local either, and neither is a name with a NUL byte. The empty string becomes `.`, which is local. |
 | `os.DirFS` | `Path.FS` | Returns `os.DirFS` as it is. Its names, errors, and symlink handling are those of `io/fs`, and its errors carry no pathlib error kinds. |
 | `os.CopyFS` | `CopyFromFS` | Needs a missing or empty destination directory whose parent exists, as `Copy` does for a directory. |
-| `filepath.Glob` | `Glob`, `GlobSeq` | The pattern is relative to the globbed directory. Supports `**`. `GlobSeq` returns an iterator for a range loop, which walks the tree while the loop runs. |
+| `path.Match` | `Path.MatchesPattern` | Uses the syntax of [doublestar](https://github.com/bmatcuk/doublestar). `**` as a whole name matches any number of names, `{a,b}` matches one of its alternatives, and `[!a]` negates a class. A literal brace needs a backslash, as in `\{`. |
+| `filepath.Glob` | `Glob`, `GlobSeq` | The pattern is relative to the globbed directory and uses the syntax of `Path.MatchesPattern`. `GlobSeq` returns an iterator for a range loop, which walks the tree while the loop runs. |
 | `os.ReadDir` | `Walk`, `WalkSeq` | Pass or yield `*Path` values joined to the directory, in lexical order. `WalkSeq` returns an iterator for a range loop. |
 | `filepath.WalkDir` | `WalkR` | The callback is not called for the root directory itself. Directory errors are passed to the callback as a separate argument. An error of the callback is returned as the cause of `ErrWalkInterrupted`, and `errors.Unwrap` returns it unchanged. Like `WalkDir`, symlinks inside the tree are not followed. |
 
