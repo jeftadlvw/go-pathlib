@@ -46,6 +46,12 @@ The library ships in two forms:
   `just bundle`, which writes the bundles and compiles them.
 - A change to a doc comment is followed by `just docs`, which updates
   `docs/pathlib.md`.
+- `just vendor` applies `vendor.json`. It writes every vendored component at
+  the exact version and from the files `vendor.json` names, and removes the
+  files of components it no longer lists. An update edits `vendor.json`, runs
+  `just vendor`, and commits both. CI fails when applying `vendor.json`
+  leaves a diff. Vendored files are generated, so linting and the check of
+  forbidden characters skip them.
 - CI runs the tests on Linux, macOS, and Windows with Go 1.26 and the latest
   stable Go. A change passes on all of them.
 - Code converts a `Path` to a string only at the call that requires one. It

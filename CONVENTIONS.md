@@ -275,6 +275,14 @@ Types that are built once and only read afterwards.
 - The library has no runtime dependencies. Each bundle is a single file
   that compiles with the standard library alone.
 - Test-only dependencies are limited to `testify`.
+- Third-party code the library needs is vendored, never imported.
+  `vendor.json` pins each component, and `just vendor` writes the
+  declarations its entry points reach into
+  `pathlib/<group>_vendor_<id>_<file>.go`. Their package-level names carry
+  the ID as a prefix, so nothing is exported, and every file carries the
+  license of the component between the license markers of `bundle.json`
+  above its package clause. The bundler groups the code of each component
+  between the code markers of `bundle.json`, starting with its license.
 - `go mod tidy` leaves no diff.
 
 ## 12. Commits
