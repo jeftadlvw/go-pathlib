@@ -32,7 +32,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The same check as `just check-chars`.
-      - run: "! LC_ALL=C git grep --untracked -nP '\\xE2\\x80[\\x93\\x94\\x98\\x99\\x9C\\x9D\\xA6]' -- '*.go' '*.md'"
+      - run: "! LC_ALL=C git grep --untracked -nP '\\xE2\\x80[\\x93\\x94\\x98\\x99\\x9C\\x9D\\xA6]' -- '*.go' '*.md' ':!pathlib/*_vendor_*.go'"
+
+  vendor:
+    name: Check vendored code against vendor.json
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Apply vendor.json
+        run: go run ./tools/vendor  # The same as `just vendor`
+      - name: Fail on a diff
+        run: |
+          changes=$(git status --porcelain)
+          if [ -n "$changes" ]; then
+            echo "The vendored files differ from vendor.json. Run 'just vendor' and commit the result."
+            echo "$changes"
+            git diff
+            exit 1
+          fi
 
   bundle:
     name: Generate and compile bundles

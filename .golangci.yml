@@ -99,6 +99,9 @@ linters:
   exclusions:
     presets:
       - common-false-positives
+    # Vendored files hold third-party code as tools/vendor writes it.
+    paths:
+      - pathlib/.*_vendor_.*\.go$
     rules:
       # Disable some rules for test files
       - path: _test\.go
@@ -149,6 +152,10 @@ linters:
 formatters:
   enable:
     - goimports
+  exclusions:
+    # Vendored files hold third-party code as tools/vendor writes it.
+    paths:
+      - pathlib/.*_vendor_.*\.go$
   settings:
     goimports:
       local-prefixes:

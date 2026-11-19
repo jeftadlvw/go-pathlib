@@ -32,9 +32,13 @@ lint-fix *packages="./...":
 fmt:
     golangci-lint fmt
 
-# Rejects en dashes, em dashes, curly quotes, and the ellipsis character in Go and Markdown files, as CI does.
+# Rejects en dashes, em dashes, curly quotes, and the ellipsis character in Go and Markdown files, as CI does. Vendored files keep their upstream text.
 check-chars:
-    @! LC_ALL=C git grep --untracked -nP '\xE2\x80[\x93\x94\x98\x99\x9C\x9D\xA6]' -- '*.go' '*.md'
+    @! LC_ALL=C git grep --untracked -nP '\xE2\x80[\x93\x94\x98\x99\x9C\x9D\xA6]' -- '*.go' '*.md' ':!pathlib/*_vendor_*.go'
+
+# Applies vendor.json to pathlib/, so every vendored file matches it, or only the named components, such as `just vendor doublestar`.
+vendor *ids:
+    go run ./tools/vendor {{ids}}
 
 # Writes the single-file bundles of bundle.json into dist/ and compiles them.
 bundle:

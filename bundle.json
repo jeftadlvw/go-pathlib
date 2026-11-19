@@ -16,5 +16,12 @@
   "artifacts": [
     { "name": "core", "groups": ["core"] },
     { "name": "full", "groups": ["core", "fs", "io", "temp"] }
-  ]
+  ],
+
+  "vendored": {
+    "licenseBegin": "// vendored-license-begin:",
+    "licenseEnd": "// vendored-license-end:",
+    "codeBegin": "// vendored-code-begin:",
+    "codeEnd": "// vendored-code-end:"
+  }
 }
