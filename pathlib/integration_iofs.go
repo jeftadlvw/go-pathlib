@@ -1,4 +1,5 @@
-// fs_dirfs.go holds the view of the directory tree at a path as an fs.FS.
+// integration_iofs.go holds the view of the directory tree at a path as an
+// fs.FS.
 
 package pathlib
 

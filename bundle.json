@@ -8,14 +8,15 @@
 
   "groups": {
     "core": "core",
+    "integration": "integration",
     "fs": "fs",
     "io": "io",
     "temp": "temp"
   },
 
   "artifacts": [
-    { "name": "core", "groups": ["core"] },
-    { "name": "full", "groups": ["core", "fs", "io", "temp"] }
+    { "name": "core", "groups": ["core", "integration"] },
+    { "name": "full", "groups": ["core", "integration", "fs", "io", "temp"] }
   ],
 
   "vendored": {

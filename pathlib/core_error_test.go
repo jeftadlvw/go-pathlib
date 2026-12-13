@@ -18,7 +18,7 @@ func allKinds() []*ErrorKind {
 	return []*ErrorKind{
 		ErrPathlib,
 		ErrInvalid, ErrInvalidPattern, ErrEmptyPattern, ErrBadPattern, ErrNotAbsolute, ErrNoName, ErrInvalidName,
-		ErrInvalidFilter, ErrInvalidFileMode, ErrInvalidOpenMode,
+		ErrInvalidFilter, ErrInvalidFileMode, ErrInvalidOpenMode, ErrInvalidSQLValue,
 		ErrRelImpossible, ErrAnchorMismatch,
 		ErrNotExist, ErrParentNotExist,
 		ErrExist, ErrFileExist, ErrDirExist, ErrNotEmptyDir,

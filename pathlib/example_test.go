@@ -2,8 +2,10 @@ package pathlib_test
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/jeftadlvw/go-pathlib/pathlib"
@@ -131,4 +133,47 @@ func ExamplePath_FS() {
 	// Output:
 	// a.txt a
 	// dir/b.txt b
+}
+
+// Compare sorts paths name by name, so a directory comes right before the
+// paths below it.
+func ExamplePath_Compare() {
+	paths := []*pathlib.Path{
+		pathlib.NewPathFromPosix("docs.md"),
+		pathlib.NewPathFromPosix("docs/b.md"),
+		pathlib.NewPathFromPosix("docs"),
+		pathlib.NewPathFromPosix("docs/a.md"),
+	}
+
+	slices.SortFunc(paths, (*pathlib.Path).Compare)
+
+	for _, p := range paths {
+		fmt.Println(p.ToPosix())
+	}
+
+	// Output:
+	// docs
+	// docs/a.md
+	// docs/b.md
+	// docs.md
+}
+
+// A FlagValue sets a *Path variable from a command-line argument. The current
+// Path of the variable is the default.
+func ExampleFlagValue() {
+	dir := pathlib.NewPathFromPosix("out")
+
+	flags := flag.NewFlagSet("build", flag.ContinueOnError)
+	flags.Var(pathlib.NewFlagValue(&dir), "dir", "the output directory")
+
+	err := flags.Parse([]string{"-dir", "build/release"})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(dir.ToPosix())
+
+	// Output:
+	// build/release
 }
