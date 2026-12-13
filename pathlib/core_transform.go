@@ -27,7 +27,8 @@ func (p *Path) JoinStrings(paths ...string) *Path {
 }
 
 // WithName returns this Path with its base name replaced by name. The name is
-// interpreted as a Posix path, as [Path.JoinStrings] interprets it.
+// interpreted as a Posix path, as [Path.JoinStrings] interprets it. The
+// Windows anchor is no name and stays in place.
 func (p *Path) WithName(name string) *Path {
 	return p.Parent().JoinStrings(name)
 }

@@ -160,6 +160,8 @@ func TestPathInputOutputDisplay(t *testing.T) {
 			AsPosixOnPosix: "\\\\host\\share\\  foo", AsPosixOnWindows: "\\host\\share\\  foo", AsWindowsOnPosix: "//host/share/  foo", AsWindowsOnWindows: "\\\\host\\share\\  foo"}},
 		{Input: "\\\\host\\share/foo", Expect: ExpectMatrix{
 			AsPosixOnPosix: "\\\\host\\share/foo", AsPosixOnWindows: "\\host\\share\\foo", AsWindowsOnPosix: "//host/share/foo", AsWindowsOnWindows: "\\\\host\\share\\foo"}},
+		{Input: "\\\\srv-1.example.com\\c$\\foo", Expect: ExpectMatrix{
+			AsPosixOnPosix: "\\\\srv-1.example.com\\c$\\foo", AsPosixOnWindows: "\\srv-1.example.com\\c$\\foo", AsWindowsOnPosix: "//srv-1.example.com/c$/foo", AsWindowsOnWindows: "\\\\srv-1.example.com\\c$\\foo"}},
 		{Input: "//host/share/foo", Expect: ExpectMatrix{
 			AsPosixOnPosix: "/host/share/foo", AsPosixOnWindows: "\\host\\share\\foo", AsWindowsOnPosix: "//host/share/foo", AsWindowsOnWindows: "\\\\host\\share\\foo"}},
 	}
@@ -291,6 +293,38 @@ func TestNewPathFromParts(t *testing.T) {
 		t.Helper()
 
 		require.Equal(t, *expect, *NewPathFromParts(input...))
+	})
+}
+
+func TestNewPathFromWindows_DriveRelative(t *testing.T) {
+	t.Parallel()
+
+	marshaled, err := NewPathFromWindows(`C:`).JoinStrings("foo").MarshalText()
+	require.NoError(t, err)
+
+	unmarshaled := &Path{}
+	require.NoError(t, unmarshaled.UnmarshalText(marshaled))
+
+	splitParent, _ := NewPathFromWindows(`C:foo`).Split()
+
+	cases := []TestCase[*Path, *Path]{
+		{Name: "dot is the volume", Input: NewPathFromWindows(`C:.`), Expect: NewPathFromWindows(`C:`)},
+		{Name: "name follows the volume", Input: NewPathFromWindows(`C:`).JoinStrings("foo"), Expect: NewPathFromWindows(`C:foo`)},
+		{Name: "parent of volume", Input: NewPathFromWindows(`C:`).Parent(), Expect: NewPathFromWindows(`C:`)},
+		{Name: "parent of name", Input: NewPathFromWindows(`C:foo`).Parent(), Expect: NewPathFromWindows(`C:`)},
+		{Name: "split of name", Input: splitParent, Expect: NewPathFromWindows(`C:`)},
+		{Name: "join of nothing", Input: NewPathFromWindows(`C:`).JoinStrings(), Expect: NewPathFromWindows(`C:`)},
+		{Name: "dot dot is kept", Input: NewPathFromWindows(`C:..\foo`), Expect: NewPathFromWindows(`C:`).JoinStrings("..", "foo")},
+		{Name: "rooted dot dot is dropped", Input: NewPathFromWindows(`C:\..\foo`), Expect: NewPathFromWindows(`C:\foo`)},
+		{Name: "text round trip", Input: unmarshaled, Expect: NewPathFromWindows(`C:foo`)},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input *Path, expect *Path) {
+		t.Helper()
+
+		require.Equal(t, expect, input)
+		require.Equal(t, expect.ToPosix(), input.ToPosix())
+		require.Equal(t, expect.ToWindows(), input.ToWindows())
 	})
 }
 

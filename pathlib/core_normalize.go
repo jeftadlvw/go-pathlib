@@ -34,18 +34,27 @@ const (
 // replaces backslashes first.
 var (
 	// windowsVolumeNameRegex matches a volume anchor, such as "C:" or "C:/".
-	windowsVolumeNameRegex = regexp.MustCompile("^[A-Za-z]:(/|$)")
+	// The names of a drive-relative path, such as "C:a", follow the colon
+	// directly.
+	windowsVolumeNameRegex = regexp.MustCompile("^[A-Za-z]:/?")
 
-	// windowsNetworkPathRegex matches a UNC anchor, such as "//host/share".
-	windowsNetworkPathRegex = regexp.MustCompile("^//[a-zA-Z0-9]+/[a-zA-Z0-9]+")
+	// windowsNetworkPathRegex matches a UNC anchor, such as "//host/share",
+	// and captures its host. The host and the share are whole names, such as
+	// "srv-1.example.com" or "c$".
+	windowsNetworkPathRegex = regexp.MustCompile("^//([^/]+)/[^/]+")
 
 	// multipleWindowsPathSeparatorsRegex matches a run of backslashes.
 	multipleWindowsPathSeparatorsRegex = regexp.MustCompile(`\\{2,}`)
 )
 
 // pathWithWindowsAnchor returns the path part of this Path, prefixed with its
-// Windows anchor.
+// Windows anchor. A drive-relative volume path without names, such as "C:",
+// writes its anchor alone.
 func (p *Path) pathWithWindowsAnchor() string {
+	if p.isWindowsDriveRelativeVolume() {
+		return p.windowsAnchor
+	}
+
 	if p.isWindowsAnchoredPath() {
 		return p.windowsAnchor + p.path
 	}
@@ -64,15 +73,16 @@ func (p *Path) isWindowsVolumeAnchoredPath() bool {
 	return p.windowsPathEncodings&windowsPathStateVolume != 0
 }
 
+// isWindowsDriveRelativeVolume reports whether this Path is a drive-relative
+// volume path without names, such as "C:". Its path part is ".".
+func (p *Path) isWindowsDriveRelativeVolume() bool {
+	return p.isWindowsVolumeAnchoredPath() && p.path == "."
+}
+
 // isWindowsUNCAnchoredPath reports whether this Path is a Windows UNC path,
 // such as `\\host\share\a`.
 func (p *Path) isWindowsUNCAnchoredPath() bool {
 	return p.windowsPathEncodings&windowsPathStateUNC != 0
-}
-
-// isLocalDirectory reports whether the path part of this Path is ".".
-func (p *Path) isLocalDirectory() bool {
-	return p.path == "."
 }
 
 // normalizePath returns the canonical form of p, a path with forward slashes.
@@ -95,10 +105,12 @@ func normalizeWindowsPath(p string) *Path {
 		return normalizeWindowsVolumePath(dirty, match)
 	}
 
-	// UNC anchor: "//host/share".
-	match = windowsNetworkPathRegex.FindString(dirty)
-	if match != "" {
-		return normalizeWindowsUNCPath(dirty, match)
+	// UNC anchor: "//host/share". The hosts "?" and "." mark the device
+	// namespaces of Win32, as in `\\?\C:\a` and `\\.\pipe\a`, which have no
+	// share.
+	unc := windowsNetworkPathRegex.FindStringSubmatch(dirty)
+	if unc != nil && unc[1] != "?" && unc[1] != "." {
+		return normalizeWindowsUNCPath(dirty, unc[0])
 	}
 
 	return &Path{path: normalizePath(dirty)}
@@ -106,38 +118,24 @@ func normalizeWindowsPath(p string) *Path {
 
 // normalizeWindowsVolumePath normalizes dirty, a path with canonical separators
 // that starts with the volume anchor match.
+//
+// The path part of a rooted volume path starts with "/", and its ".." names
+// stop at the root, as in "/". The path part of a drive-relative volume path
+// is relative and keeps its leading ".." names, as in "../a". Without names it
+// is ".".
 func normalizeWindowsVolumePath(dirty, match string) *Path {
 	anchor := match[:2] // "C:" (letter + colon)
-	hasRoot := strings.HasSuffix(match, canonicalPathSeparator)
+	rest := dirty[len(match):]
 
-	// Strip any leading slashes that normalizePath may have returned.
-	cleanedRest := strings.TrimLeft(normalizePath(dirty[len(match):]), canonicalPathSeparator)
-	cleanedRest = stripDriveRootTraversal(cleanedRest)
-
-	pathField := cleanedRest
-	if hasRoot {
-		pathField = canonicalPathSeparator + cleanedRest
+	if strings.HasSuffix(match, canonicalPathSeparator) {
+		rest = canonicalPathSeparator + rest
 	}
 
 	return &Path{
-		path:                 pathField,
+		path:                 normalizePath(rest),
 		windowsAnchor:        anchor,
 		windowsPathEncodings: windowsPathStateVolume,
 	}
-}
-
-// stripDriveRootTraversal removes the ".." traversals of rest that cannot go
-// above the drive root. A remaining "." becomes empty.
-func stripDriveRootTraversal(rest string) string {
-	for strings.HasPrefix(rest, "../") {
-		rest = rest[len("../"):]
-	}
-
-	if rest == ".." || rest == "." {
-		return ""
-	}
-
-	return rest
 }
 
 // normalizeWindowsUNCPath normalizes dirty, a path with canonical separators

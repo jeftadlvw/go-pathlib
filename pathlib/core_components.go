@@ -16,18 +16,16 @@ func (p *Path) Parent() *Path {
 }
 
 // Parts returns the names of this Path. A volume anchor, such as "C:", is the
-// first part, and a UNC anchor is left out. The root "/" has no parts.
+// first part, and a UNC anchor is left out. The root "/" has no parts, so
+// `\\host\share` has none either, and `C:\` and "C:" have their volume alone.
 func (p *Path) Parts() []string {
-	localPath := p.path
+	split := []string{}
 
-	if localPath == "/" {
-		return []string{}
-	}
-
-	split := strings.Split(localPath, canonicalPathSeparator)
-
-	if len(split) > 0 && split[0] == "" {
-		split = split[1:]
+	if p.path != "/" && !p.isWindowsDriveRelativeVolume() {
+		split = strings.Split(p.path, canonicalPathSeparator)
+		if split[0] == "" {
+			split = split[1:]
+		}
 	}
 
 	if p.isWindowsVolumeAnchoredPath() {
@@ -44,13 +42,10 @@ func (p *Path) Split() (*Path, string) {
 	return p.copyWithNewPath(normalizePath(dir)), file
 }
 
-// Base returns the last name of this Path. It wraps [path.Base]. A
-// drive-relative volume path without names, such as "C:", returns its anchor.
+// Base returns the last name of this Path. It wraps [path.Base]. The Windows
+// anchor is no name, so a path without names returns what the same path
+// without its anchor returns. "C:" returns "." and `C:\` returns "/".
 func (p *Path) Base() string {
-	if p.isWindowsAnchoredPath() && p.isLocalDirectory() {
-		return p.windowsAnchor
-	}
-
 	return path.Base(p.path)
 }
 

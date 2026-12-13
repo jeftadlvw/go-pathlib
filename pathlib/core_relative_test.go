@@ -24,6 +24,8 @@ func TestPath_AbsoluteAndRelative(t *testing.T) {
 		{Input: NewPath("bar.js"), Expect: false},
 		{Input: NewPath("../bar"), Expect: false},
 		{Input: NewPath("../../bar.js"), Expect: false},
+		{Input: NewPathFromWindows(`\\file-server\share`), Expect: true},
+		{Input: NewPathFromWindows(`\\host\c$\foo`), Expect: true},
 	}
 
 	for i, testCase := range cases {

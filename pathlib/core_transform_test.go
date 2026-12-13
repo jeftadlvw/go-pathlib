@@ -64,6 +64,21 @@ func TestPath_WithName(t *testing.T) {
 		{Input: Input{Original: "/foo/.txt", NewName: ".json"}, Expect: NewPath("/foo/.json")},
 	}
 
+	windowsCases := []TestCase[[2]*Path, *Path]{
+		{Name: "drive-relative volume", Input: [2]*Path{NewPathFromWindows(`C:`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`C:foo`)},
+		{Name: "drive-relative name", Input: [2]*Path{NewPathFromWindows(`C:bar`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`C:foo`)},
+		{Name: "rooted volume", Input: [2]*Path{NewPathFromWindows(`C:\`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`C:\foo`)},
+		{Name: "rooted name", Input: [2]*Path{NewPathFromWindows(`C:\bar`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`C:\foo`)},
+		{Name: "UNC root", Input: [2]*Path{NewPathFromWindows(`\\host\share`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`\\host\share\foo`)},
+		{Name: "UNC name", Input: [2]*Path{NewPathFromWindows(`\\host\share\bar`), NewPathFromPosix("foo")}, Expect: NewPathFromWindows(`\\host\share\foo`)},
+	}
+
+	runForResults(t, windowsCases, func(t *testing.T, input [2]*Path, expect *Path) {
+		t.Helper()
+
+		require.Equal(t, expect, input[0].WithName(input[1].ToPosix()))
+	})
+
 	for i, testCase := range cases {
 		cases[i].Name = fmt.Sprintf("[original:%s__newname:%s]", testCase.Input.Original, testCase.Input.NewName)
 	}

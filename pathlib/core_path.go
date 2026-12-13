@@ -69,7 +69,9 @@ import (
 // [encoding.TextUnmarshaler].
 type Path struct {
 	// path is the path in canonical Posix form. For a Windows-anchored path it
-	// holds the part after the anchor.
+	// holds the part after the anchor. It is absolute for a rooted volume path
+	// and a UNC path, and relative for a drive-relative volume path, which is
+	// "." without names.
 	path string
 
 	// windowsAnchor is the Windows anchor with forward slashes, such as "C:"
@@ -114,7 +116,13 @@ func NewPathFromPosix(path string) *Path {
 // Backslashes and forward slashes both separate names. A volume, such as
 // "C:", or a UNC root, such as `\\host\share`, becomes the anchor of the path.
 // The rest is cleaned as [NewPathFromPosix] cleans it, and ".." names never
-// climb above the root of a volume.
+// climb above the root of a rooted volume or a share. A drive-relative volume
+// path, such as "C:a" or "C:..", keeps its leading ".." names, because its
+// names start at the working directory of the drive.
+//
+// The host and the share of a UNC root are whole names of any characters,
+// such as `\\srv-1.example.com\c$`. A device path, which starts with `\\?\` or
+// `\\.\`, has no anchor and is cleaned as an absolute path.
 func NewPathFromWindows(path string) *Path {
 	return normalizeWindowsPath(path)
 }
@@ -220,6 +228,10 @@ func (p *Path) ToWindows() string {
 			return anchorWindows
 		}
 		return anchorWindows + pathWindows
+	}
+
+	if p.isWindowsDriveRelativeVolume() {
+		return p.windowsAnchor
 	}
 
 	if p.isWindowsVolumeAnchoredPath() {

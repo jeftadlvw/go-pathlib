@@ -19,10 +19,18 @@ func TestPath_Parent(t *testing.T) {
 		{Input: NewPath("/foo/bar.js"), Expect: "/foo"},
 		{Input: NewPath("bar.js"), Expect: "."},
 		{Input: NewPath("../bar.js"), Expect: ".."},
+		{Input: NewPathFromWindows(`C:`), Expect: "C:"},
+		{Input: NewPathFromWindows(`C:foo`), Expect: "C:"},
+		{Input: NewPathFromWindows(`C:foo\bar`), Expect: "C:foo"},
+		{Input: NewPathFromWindows(`C:..\foo`), Expect: "C:.."},
+		{Input: NewPathFromWindows(`C:\`), Expect: "C:/"},
+		{Input: NewPathFromWindows(`C:\foo`), Expect: "C:/"},
+		{Input: NewPathFromWindows(`\\host\share`), Expect: "//host/share/"},
+		{Input: NewPathFromWindows(`\\host\share\foo`), Expect: "//host/share/"},
 	}
 
 	for i, testCase := range cases {
-		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input)
+		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input.ToPosix())
 	}
 
 	runForResults(t, cases, func(t *testing.T, input *Path, expect string) {
@@ -44,10 +52,16 @@ func TestPath_Parts(t *testing.T) {
 		{Input: NewPath("/foo/bar.js"), Expect: []string{"foo", "bar.js"}},
 		{Input: NewPath("bar.js"), Expect: []string{"bar.js"}},
 		{Input: NewPath("../bar.js"), Expect: []string{"..", "bar.js"}},
+		{Input: NewPathFromWindows(`C:`), Expect: []string{"C:"}},
+		{Input: NewPathFromWindows(`C:foo`).Parent(), Expect: []string{"C:"}},
+		{Input: NewPathFromWindows(`C:foo`), Expect: []string{"C:", "foo"}},
+		{Input: NewPathFromWindows(`C:..\foo`), Expect: []string{"C:", "..", "foo"}},
+		{Input: NewPathFromWindows(`C:\`), Expect: []string{"C:"}},
+		{Input: NewPathFromWindows(`C:\foo`), Expect: []string{"C:", "foo"}},
 	}
 
 	for i, testCase := range cases {
-		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input)
+		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input.ToPosix())
 	}
 
 	runForResults(t, cases, func(t *testing.T, input *Path, expect []string) {
@@ -71,10 +85,21 @@ func TestPath_Base(t *testing.T) {
 		{Input: NewPath("../bar.js"), Expect: "bar.js"},
 		{Input: NewPath(".bar.js"), Expect: ".bar.js"},
 		{Input: NewPath("..bar.js"), Expect: "..bar.js"},
+		{Input: NewPathFromWindows(`C:`), Expect: "."},
+		{Input: NewPathFromWindows(`C:foo`).Parent(), Expect: "."},
+		{Input: NewPathFromWindows(`C:foo`), Expect: "foo"},
+		{Input: NewPathFromWindows(`C:..`), Expect: ".."},
+		{Input: NewPathFromWindows(`C:\`), Expect: "/"},
+		{Input: NewPathFromWindows(`C:\foo`), Expect: "foo"},
+		{Input: NewPathFromWindows(`\\host\share`), Expect: "/"},
+		{Input: NewPathFromWindows(`\\host\share\foo`), Expect: "foo"},
+		{Input: NewPathFromWindows(`\\host\c$`), Expect: "/"},
+		{Input: NewPathFromWindows(`\\host\share-2`), Expect: "/"},
+		{Input: NewPathFromWindows(`\\file-server\share\foo`), Expect: "foo"},
 	}
 
 	for i, testCase := range cases {
-		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input)
+		cases[i].Name = fmt.Sprintf("[%s]", testCase.Input.ToPosix())
 	}
 
 	runForResults(t, cases, func(t *testing.T, input *Path, expect string) {
@@ -315,6 +340,7 @@ func TestPath_WindowsVolume(t *testing.T) {
 		{Input: NewPathFromWindows("c:/"), Expect: "c:"},
 		{Input: NewPathFromWindows("D:\\bar"), Expect: "D:"},
 		{Input: NewPathFromWindows("c:"), Expect: "c:"},
+		{Input: NewPathFromWindows("c:foo"), Expect: "c:"},
 		{Input: NewPathFromWindows("\\\\host\\share"), Expect: ""},
 		{Input: NewPathFromWindows("\\\\host\\share\\foo"), Expect: ""},
 		{Input: NewPathFromWindows("//host/share"), Expect: ""},
@@ -348,6 +374,17 @@ func TestPath_WindowsUNCRoot(t *testing.T) {
 		{Input: NewPathFromWindows("\\\\host\\share\\foo"), Expect: platformNativeUNC("//host/share")},
 		{Input: NewPathFromWindows("//server/vol"), Expect: platformNativeUNC("//server/vol")},
 		{Input: NewPathFromWindows("//server/vol/bar"), Expect: platformNativeUNC("//server/vol")},
+		{Input: NewPathFromWindows(`\\file-server\share`), Expect: platformNativeUNC("//file-server/share")},
+		{Input: NewPathFromWindows(`\\srv.example.com\data\foo`), Expect: platformNativeUNC("//srv.example.com/data")},
+		{Input: NewPathFromWindows(`\\192.168.0.1\share\foo`), Expect: platformNativeUNC("//192.168.0.1/share")},
+		{Input: NewPathFromWindows(`\\host_1\share`), Expect: platformNativeUNC("//host_1/share")},
+		{Input: NewPathFromWindows(`\\host\c$\foo`), Expect: platformNativeUNC("//host/c$")},
+		{Input: NewPathFromWindows(`\\host\my share\foo`), Expect: platformNativeUNC("//host/my share")},
+		{Input: NewPathFromWindows(`\\host\share-2\foo`), Expect: platformNativeUNC("//host/share-2")},
+		{Input: NewPathFromWindows(`\\host`), Expect: ""},
+		{Input: NewPathFromWindows(`\\host\`), Expect: ""},
+		{Input: NewPathFromWindows(`\\?\C:\foo`), Expect: ""},
+		{Input: NewPathFromWindows(`\\.\pipe\foo`), Expect: ""},
 		{Input: NewPathFromWindows("foo/bar"), Expect: ""},
 	}
 
