@@ -16,17 +16,41 @@ default:
 build *packages="./...":
     go build {{packages}}
 
-# Runs Go tests with the race detector, for example `just test ./pathlib/...`.
-test *packages="./...":
-    go test -race {{packages}}
+# Runs Go tests with the race detector in the root module and every extension module, or the named packages of the root module, for example `just test ./pathlib/...`.
+test *packages:
+    #!/usr/bin/env sh
+    set -e
+    if [ -n "{{packages}}" ]; then
+        go test -race {{packages}}
+        exit
+    fi
+    for dir in . extensions/*/; do
+        (cd "$dir" && go test -race ./...)
+    done
 
-# Runs golangci-lint, for example `just lint ./tools/...`.
-lint *packages="./...":
-    golangci-lint run {{packages}}
+# Runs golangci-lint in the root module and every extension module, or on the named packages of the root module, for example `just lint ./tools/...`.
+lint *packages:
+    #!/usr/bin/env sh
+    set -e
+    if [ -n "{{packages}}" ]; then
+        golangci-lint run {{packages}}
+        exit
+    fi
+    for dir in . extensions/*/; do
+        (cd "$dir" && golangci-lint run ./...)
+    done
 
-# Runs golangci-lint and applies its automatic fixes.
-lint-fix *packages="./...":
-    golangci-lint run --fix {{packages}}
+# Runs golangci-lint and applies its automatic fixes, in the modules or packages `just lint` covers.
+lint-fix *packages:
+    #!/usr/bin/env sh
+    set -e
+    if [ -n "{{packages}}" ]; then
+        golangci-lint run --fix {{packages}}
+        exit
+    fi
+    for dir in . extensions/*/; do
+        (cd "$dir" && golangci-lint run --fix ./...)
+    done
 
 # Formats every Go file with the formatters in .golangci.yml.
 fmt:

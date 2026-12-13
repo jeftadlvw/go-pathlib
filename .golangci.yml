@@ -126,6 +126,12 @@ linters:
             - pkg: github.com/stretchr/testify/assert
               desc: use github.com/stretchr/testify/require
 
+    # https://golangci-lint.run/docs/linters/configuration/#gomoddirectives
+    gomoddirectives:
+      # Extension modules replace go-pathlib with the checkout beside them, so
+      # they build against the code of the same commit.
+      replace-local: true
+
     # https://golangci-lint.run/docs/linters/configuration/#goconst
     goconst:
       # Table-driven tests repeat the inputs they exercise and spelling those

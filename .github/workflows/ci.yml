@@ -22,9 +22,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
-      - run: go build ./...
-      - run: go vet ./...
-      - run: go test ./...
+          cache-dependency-path: "**/go.sum"
+      # The root module and every extension module below extensions/.
+      - name: Build, vet, and test every module
+        shell: bash
+        run: |
+          for dir in . extensions/*/; do
+            echo "::group::$dir"
+            (cd "$dir" && go build ./... && go vet ./... && go test ./...)
+            echo "::endgroup::"
+          done
 
   prose:
     name: Check forbidden characters
@@ -64,7 +71,7 @@ jobs:
           go-version: stable
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l pathlib tools)
+          unformatted=$(gofmt -l pathlib tools extensions)
           if [ -n "$unformatted" ]; then
             echo "These files are not gofmt-formatted:"
             echo "$unformatted"
