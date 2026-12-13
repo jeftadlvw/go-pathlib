@@ -1,16 +1,8 @@
 ![Repository Banner](docs/assets/repo-banner.png)
 
-<div id="toc">
-  <ul style="list-style: none">
-    <summary>
-      <h1>go-pathlib</h1>
-    </summary>
-  </ul>
-</div>
+<h1>go-pathlib</h1>
 
 _A simple library for handling filesystem paths._
-
-<br>
 
 The API is inspired by Python's [pathlib](https://docs.python.org/3/library/pathlib.html) and abstracts the standard library by providing a simple immutable struct that acts as a source of truth for file paths. go-pathlib provides single-file bundle library files that users can use instead of adding go-pathlib to their go.mod. These bundles can be downloaded from the release tab, or by running the bundler at `tools/bundle/main.go`.
 
@@ -147,6 +139,8 @@ pathlib                          ErrPathlib
 │  │  ├─ empty                   ErrEmptyPattern
 │  │  └─ malformed               ErrBadPattern
 │  ├─ not_absolute               ErrNotAbsolute
+│  ├─ no_name                    ErrNoName
+│  ├─ name                       ErrInvalidName        (*NameError)
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 │  └─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
@@ -182,7 +176,7 @@ pathlib                          ErrPathlib
 └─ walk_interrupted              ErrWalkInterrupted
 ```
 
-The `core` bundle contains `ErrPathlib`, `ErrInvalid`, `ErrInvalidPattern` with its members, `ErrNotAbsolute`, `ErrRelImpossible`, `ErrAnchorMismatch`, `ErrOperation`, and `ErrLookup`.
+The `core` bundle contains `ErrPathlib`, `ErrInvalid`, `ErrInvalidPattern` with its members, `ErrNotAbsolute`, `ErrNoName`, `ErrInvalidName`, `ErrRelImpossible`, `ErrAnchorMismatch`, `ErrOperation`, and `ErrLookup`.
 
 ### Migrating from `os` and `filepath`
 Most code ported from `os` and `filepath` keeps compiling after switching to `*Path`. The points below are the ones that then quietly behave differently.
