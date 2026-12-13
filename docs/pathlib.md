@@ -26,6 +26,8 @@ pathlib                          ErrPathlib
 │  │  ├─ empty                   ErrEmptyPattern
 │  │  └─ malformed               ErrBadPattern
 │  ├─ not_absolute               ErrNotAbsolute
+│  ├─ no_name                    ErrNoName
+│  ├─ name                       ErrInvalidName        (*NameError)
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 │  └─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
@@ -187,6 +189,12 @@ missing.txt
   - [func DefaultGlobOptions\(\) GlobOptions](<#DefaultGlobOptions>)
 - [type ListOptions](<#ListOptions>)
   - [func DefaultListOptions\(\) ListOptions](<#DefaultListOptions>)
+- [type NameError](<#NameError>)
+  - [func \(e \*NameError\) Error\(\) string](<#NameError.Error>)
+  - [func \(e \*NameError\) LogValue\(\) slog.Value](<#NameError.LogValue>)
+  - [func \(e \*NameError\) MarshalJSON\(\) \(\[\]byte, error\)](<#NameError.MarshalJSON>)
+  - [func \(e \*NameError\) Name\(\) string](<#NameError.Name>)
+  - [func \(e \*NameError\) Paths\(\) \[\]Path](<#NameError.Paths>)
 - [type OpenMode](<#OpenMode>)
   - [func \(m OpenMode\) String\(\) string](<#OpenMode.String>)
   - [func \(m OpenMode\) Valid\(\) bool](<#OpenMode.Valid>)
@@ -209,6 +217,7 @@ missing.txt
   - [func NewPathFromWindows\(path string\) \*Path](<#NewPathFromWindows>)
   - [func TempBaseDir\(\) \*Path](<#TempBaseDir>)
   - [func \(p \*Path\) AbsoluteFrom\(base \*Path\) \(\*Path, error\)](<#Path.AbsoluteFrom>)
+  - [func \(p \*Path\) AddNameSuffix\(suffix string\) \(\*Path, error\)](<#Path.AddNameSuffix>)
   - [func \(p \*Path\) Anchor\(\) string](<#Path.Anchor>)
   - [func \(p \*Path\) Base\(\) string](<#Path.Base>)
   - [func \(p \*Path\) Copy\(\) \*Path](<#Path.Copy>)
@@ -279,7 +288,7 @@ missing.txt
   - [func \(p \*Path\) WalkSeqContext\(ctx context.Context\) iter.Seq2\[\*Path, error\]](<#Path.WalkSeqContext>)
   - [func \(p \*Path\) WindowsUNCRoot\(\) string](<#Path.WindowsUNCRoot>)
   - [func \(p \*Path\) WindowsVolume\(\) string](<#Path.WindowsVolume>)
-  - [func \(p \*Path\) WithName\(name string\) \*Path](<#Path.WithName>)
+  - [func \(p \*Path\) WithName\(name string\) \(\*Path, error\)](<#Path.WithName>)
 - [type PathError](<#PathError>)
   - [func \(e \*PathError\) Error\(\) string](<#PathError.Error>)
   - [func \(e \*PathError\) LogValue\(\) slog.Value](<#PathError.LogValue>)
@@ -393,6 +402,17 @@ var (
     // ErrNotAbsolute is returned when an operation requires an absolute path.
     // It is a member of the ErrInvalid group.
     ErrNotAbsolute = defineError(ErrInvalid, "not_absolute", "path must be absolute")
+
+    // ErrNoName is returned when an operation requires a path that ends in a
+    // name, and [Path.Base] returns ".", "..", or "/" for the path, as for "C:"
+    // or `C:\`. It is a member of the ErrInvalid group.
+    ErrNoName = defineError(ErrInvalid, "no_name", "path must end in a name")
+
+    // ErrInvalidName is returned when a name or a part of a name, such as a
+    // suffix, contains a slash or a backslash, or when a name is empty, ".",
+    // or "..". It is a member of the ErrInvalid group. Its cause is a
+    // *[NameError].
+    ErrInvalidName = defineError(ErrInvalid, "name", "invalid name")
 
     // ErrRelImpossible is returned when one path cannot be made relative to
     // another. Match it with errors.Is to catch every error kind below.
@@ -1477,6 +1497,71 @@ func DefaultListOptions() ListOptions
 
 DefaultListOptions returns the options of a listing of the direct entries of a directory with [DefaultGlobOptions](<#DefaultGlobOptions>).
 
+<a name="NameError"></a>
+## type [NameError](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L24-L30>)
+
+NameError is the cause of the errors of [ErrInvalidName](<#ErrPathlib>). It holds the rejected name and the paths the error concerns. The name is the one the library checked, such as the name passed to [Path.WithName](<#Path.WithName>) or the base name followed by the suffix passed to [Path.AddNameSuffix](<#Path.AddNameSuffix>).
+
+Read it with [errors.AsType](<https://pkg.go.dev/errors/#AsType>):
+
+```
+nameErr, ok := errors.AsType[*NameError](err)
+if ok { use(nameErr.Name()) }
+```
+
+A NameError is immutable.
+
+```go
+type NameError struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NameError.Error"></a>
+### func \(\*NameError\) [Error](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L43>)
+
+```go
+func (e *NameError) Error() string
+```
+
+Error renders the paths and the rejected name.
+
+<a name="NameError.LogValue"></a>
+### func \(\*NameError\) [LogValue](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L55>)
+
+```go
+func (e *NameError) LogValue() slog.Value
+```
+
+LogValue describes the paths in their Posix form and the rejected name.
+
+<a name="NameError.MarshalJSON"></a>
+### func \(\*NameError\) [MarshalJSON](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L63>)
+
+```go
+func (e *NameError) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON describes the paths in their Posix form and the rejected name.
+
+<a name="NameError.Name"></a>
+### func \(\*NameError\) [Name](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L38>)
+
+```go
+func (e *NameError) Name() string
+```
+
+Name returns the rejected name.
+
+<a name="NameError.Paths"></a>
+### func \(\*NameError\) [Paths](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L33>)
+
+```go
+func (e *NameError) Paths() []Path
+```
+
+Paths returns a copy of the paths the error concerns. It may be empty.
+
 <a name="OpenMode"></a>
 ## type [OpenMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io_open_mode.go#L43>)
 
@@ -1632,7 +1717,7 @@ func DefaultOpenOptions() OpenOptions
 DefaultOpenOptions returns the options [OpenFile](<#OpenFile>) uses. They open a file with [OpenReadWrite](<#OpenRead>), which keeps its content, and create a missing one with mode 0o644.
 
 <a name="Path"></a>
-## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L70-L82>)
+## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L72-L86>)
 
 Path is a filesystem path. It holds the path in a canonical Posix form and is immutable.
 
@@ -1647,7 +1732,7 @@ type Path struct {
 ```
 
 <a name="NewCache"></a>
-### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L175>)
+### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L185>)
 
 ```go
 func NewCache() (*Path, error)
@@ -1658,7 +1743,7 @@ NewCache returns the Path of the cache directory of the user. It wraps [os.UserC
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewConfig"></a>
-### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L161>)
+### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L171>)
 
 ```go
 func NewConfig() (*Path, error)
@@ -1669,7 +1754,7 @@ NewConfig returns the Path of the configuration directory of the user. It wraps 
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewCwd"></a>
-### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L133>)
+### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L143>)
 
 ```go
 func NewCwd() (*Path, error)
@@ -1680,7 +1765,7 @@ NewCwd returns the Path of the current working directory. It wraps [os.Getwd](<h
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewHome"></a>
-### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L147>)
+### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L157>)
 
 ```go
 func NewHome() (*Path, error)
@@ -1691,7 +1776,7 @@ NewHome returns the Path of the home directory of the user. It wraps [os.UserHom
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewPath"></a>
-### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L91>)
+### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L95>)
 
 ```go
 func NewPath(path string) *Path
@@ -1702,7 +1787,7 @@ NewPath returns the Path of a string the operating system handed over, such as t
 It calls [NewPathFromWindows](<#NewPathFromWindows>) on Windows and [NewPathFromPosix](<#NewPathFromPosix>) on every other platform, so one string can result in different paths. A string in a known format, such as a serialized path, goes to the constructor of that format, which returns the same Path on every platform.
 
 <a name="NewPathFromParts"></a>
-### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L124>)
+### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L134>)
 
 ```go
 func NewPathFromParts(parts ...string) *Path
@@ -1711,7 +1796,7 @@ func NewPathFromParts(parts ...string) *Path
 NewPathFromParts returns the Path of parts, joined as [Path.JoinStrings](<#Path.JoinStrings>) joins them.
 
 <a name="NewPathFromPosix"></a>
-### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L107>)
+### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L111>)
 
 ```go
 func NewPathFromPosix(path string) *Path
@@ -1722,7 +1807,7 @@ NewPathFromPosix returns the Path of a Posix path string on every platform. A ba
 It cleans the path with [path.Clean](<https://pkg.go.dev/path/#Clean>). A single forward slash separates names, "." names and resolvable ".." names are removed, and trailing slashes are dropped. Names keep their whitespace and casing. The empty string becomes ".", and "/.." becomes "/".
 
 <a name="NewPathFromWindows"></a>
-### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L118>)
+### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L128>)
 
 ```go
 func NewPathFromWindows(path string) *Path
@@ -1730,7 +1815,9 @@ func NewPathFromWindows(path string) *Path
 
 NewPathFromWindows returns the Path of a Windows path string on every platform, such as a path written on Windows and read on Linux.
 
-Backslashes and forward slashes both separate names. A volume, such as "C:", or a UNC root, such as \`\\\\host\\share\`, becomes the anchor of the path. The rest is cleaned as [NewPathFromPosix](<#NewPathFromPosix>) cleans it, and ".." names never climb above the root of a volume.
+Backslashes and forward slashes both separate names. A volume, such as "C:", or a UNC root, such as \`\\\\host\\share\`, becomes the anchor of the path. The rest is cleaned as [NewPathFromPosix](<#NewPathFromPosix>) cleans it, and ".." names never climb above the root of a rooted volume or a share. A drive\-relative volume path, such as "C:a" or "C:..", keeps its leading ".." names, because its names start at the working directory of the drive.
+
+The host and the share of a UNC root are whole names of any characters, such as \`\\\\srv\-1.example.com\\c$\`. A device path, which starts with \`\\\\?\\\` or \`\\\\.\\\`, has no anchor and is cleaned as an absolute path.
 
 <a name="TempBaseDir"></a>
 ### func [TempBaseDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L111>)
@@ -1752,8 +1839,19 @@ AbsoluteFrom returns this Path joined to base if it is relative, or a copy of it
 
 A relative path with a relative base returns [ErrNotAbsolute](<#ErrPathlib>) with base as its path.
 
+<a name="Path.AddNameSuffix"></a>
+### func \(\*Path\) [AddNameSuffix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L64>)
+
+```go
+func (p *Path) AddNameSuffix(suffix string) (*Path, error)
+```
+
+AddNameSuffix returns this Path with suffix appended to its base name, so "dir/file.txt" with the suffix ".bak" becomes "dir/file.txt.bak". It returns what [Path.WithName](<#Path.WithName>) returns for the base name followed by suffix. The suffix can be any text without a slash or a backslash, such as ".bak", "\_old", or "\~". An empty suffix returns a Path equal to this Path.
+
+The errors of [Path.WithName](<#Path.WithName>) apply. A Path without a name returns [ErrNoName](<#ErrPathlib>). A suffix with a slash or a backslash returns [ErrInvalidName](<#ErrPathlib>), and so does a base name with a backslash, such as \`a\\b\` in a Posix path. The error holds the base name followed by suffix.
+
 <a name="Path.Anchor"></a>
-### func \(\*Path\) [Anchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L139>)
+### func \(\*Path\) [Anchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L134>)
 
 ```go
 func (p *Path) Anchor() string
@@ -1764,16 +1862,16 @@ Anchor returns the anchor of this Path in the native form of the platform.
 An absolute Posix path has the anchor "/". A Windows path has its volume, such as "C:", or its UNC root, such as \`\\\\host\\share\` on Windows and "//host/share" elsewhere. A relative path has the anchor "".
 
 <a name="Path.Base"></a>
-### func \(\*Path\) [Base](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L49>)
+### func \(\*Path\) [Base](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L48>)
 
 ```go
 func (p *Path) Base() string
 ```
 
-Base returns the last name of this Path. It wraps [path.Base](<https://pkg.go.dev/path/#Base>). A drive\-relative volume path without names, such as "C:", returns its anchor.
+Base returns the last name of this Path. It wraps [path.Base](<https://pkg.go.dev/path/#Base>). The Windows anchor is no name, so a path without names returns what the same path without its anchor returns. "C:" returns "." and \`C:\\\` returns "/".
 
 <a name="Path.Copy"></a>
-### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L185>)
+### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L195>)
 
 ```go
 func (p *Path) Copy() *Path
@@ -1826,7 +1924,7 @@ func (p *Path) Exists() bool
 Exists reports whether this Path exists. A symlink is judged by its target, so a broken symlink does not exist, and [Path.LExists](<#Path.LExists>) checks the symlink itself. A path that cannot be checked, such as for missing permissions, does not exist either.
 
 <a name="Path.Extension"></a>
-### func \(\*Path\) [Extension](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L116>)
+### func \(\*Path\) [Extension](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L111>)
 
 ```go
 func (p *Path) Extension() string
@@ -1835,7 +1933,7 @@ func (p *Path) Extension() string
 Extension returns the extensions of this Path with their dots, such as ".tar.gz". The extensions are the part of the base name after the stem, see [Path.Stem](<#Path.Stem>).
 
 <a name="Path.ExtensionCount"></a>
-### func \(\*Path\) [ExtensionCount](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L109>)
+### func \(\*Path\) [ExtensionCount](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L104>)
 
 ```go
 func (p *Path) ExtensionCount() int
@@ -1844,7 +1942,7 @@ func (p *Path) ExtensionCount() int
 ExtensionCount returns the number of extensions of this Path. See [Path.Extension](<#Path.Extension>).
 
 <a name="Path.ExtensionParts"></a>
-### func \(\*Path\) [ExtensionParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L129>)
+### func \(\*Path\) [ExtensionParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L124>)
 
 ```go
 func (p *Path) ExtensionParts() []string
@@ -1999,7 +2097,7 @@ GlobWithOptions returns the entries below this Path whose path relative to this 
 
 The tree is walked as [Path.WalkR](<#Path.WalkR>) walks it, so a symlink to a directory inside the tree is an entry, and its contents are not visited. GlobOptions.Filter judges a symlink by its target. A symlink to a directory counts as a directory, and a broken symlink as neither a file nor a directory.
 
-Directories below the deepest level pattern can match are not read. "\*" and "?" never match "/", so a pattern without "\*\*" and character classes only matches paths with as many names as the pattern. "\*" reads this directory alone, and "src/\*.go" reads this directory and its direct subdirectories.
+Directories below the deepest level pattern can match are not read. "\*" and "?" never match "/", so a pattern without "\*\*", character classes, and alternatives only matches paths with as many names as the pattern. "\*" reads this directory alone, and "src/\*.go" reads this directory and its direct subdirectories.
 
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and an existing non\-directory returns [ErrNotDir](<#ErrInvalidFilter>). An empty pattern returns [ErrEmptyPattern](<#ErrPathlib>), a malformed pattern returns [ErrBadPattern](<#ErrPathlib>), and an unknown GlobOptions.Filter returns [ErrInvalidFilter](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), also for a directory inside the tree. Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), and any other failure to open or read a directory returns [ErrOpen](<#ErrInvalidFilter>) or [ErrReadDir](<#ErrInvalidFilter>). GlobOptions.SkipOnDirError skips a directory that cannot be opened or read.
 
@@ -2015,7 +2113,7 @@ func (p *Path) GlobWithOptionsContext(ctx context.Context, pattern string, optio
 GlobWithOptionsContext returns the entries below this Path that match pattern, as [Path.GlobWithOptions](<#Path.GlobWithOptions>) does. A done ctx interrupts the glob, which returns the entries matched until then and ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>).
 
 <a name="Path.HasBackslash"></a>
-### func \(\*Path\) [HasBackslash](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L77>)
+### func \(\*Path\) [HasBackslash](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L72>)
 
 ```go
 func (p *Path) HasBackslash() bool
@@ -2026,7 +2124,7 @@ HasBackslash reports whether a name of this Path contains a backslash. The check
 Posix allows backslashes in names, and Windows reads them as separators. So such a path changes its structure when it is stored on Posix and used on Windows. A Path from [NewPathFromWindows](<#NewPathFromWindows>) has none, because its backslashes are separators.
 
 <a name="Path.HasDotName"></a>
-### func \(\*Path\) [HasDotName](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L62>)
+### func \(\*Path\) [HasDotName](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L57>)
 
 ```go
 func (p *Path) HasDotName() bool
@@ -2037,7 +2135,7 @@ HasDotName reports whether the base name of this Path starts with a dot and is n
 The check is lexical and needs no existing path. The hidden attribute of Windows and the hidden flag of macOS play no role.
 
 <a name="Path.HasExtensions"></a>
-### func \(\*Path\) [HasExtensions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L103>)
+### func \(\*Path\) [HasExtensions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L98>)
 
 ```go
 func (p *Path) HasExtensions() bool
@@ -2180,7 +2278,7 @@ func (p *Path) IsSymlink() bool
 IsSymlink reports whether this Path is a symbolic link.
 
 <a name="Path.Join"></a>
-### func \(\*Path\) [Join](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L13>)
+### func \(\*Path\) [Join](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L18>)
 
 ```go
 func (p *Path) Join(paths ...*Path) *Path
@@ -2189,7 +2287,7 @@ func (p *Path) Join(paths ...*Path) *Path
 Join returns this Path joined with paths. It wraps [path.Join](<https://pkg.go.dev/path/#Join>) and joins absolute paths like relative ones. This Path keeps its Windows anchor, and the anchors of paths are dropped.
 
 <a name="Path.JoinStrings"></a>
-### func \(\*Path\) [JoinStrings](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L25>)
+### func \(\*Path\) [JoinStrings](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L30>)
 
 ```go
 func (p *Path) JoinStrings(paths ...string) *Path
@@ -2258,7 +2356,7 @@ MakeAbsolute returns this Path joined to the working directory if it is relative
 A working directory that cannot be determined returns [ErrLookup](<#ErrPathlib>).
 
 <a name="Path.MarshalText"></a>
-### func \(\*Path\) [MarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L241>)
+### func \(\*Path\) [MarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L255>)
 
 ```go
 func (p *Path) MarshalText() ([]byte, error)
@@ -2267,7 +2365,7 @@ func (p *Path) MarshalText() ([]byte, error)
 MarshalText returns the Posix form of this Path. It implements [encoding.TextMarshaler](<https://pkg.go.dev/encoding/#TextMarshaler>).
 
 <a name="Path.MatchesPattern"></a>
-### func \(\*Path\) [MatchesPattern](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_match.go#L41>)
+### func \(\*Path\) [MatchesPattern](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_match.go#L43>)
 
 ```go
 func (p *Path) MatchesPattern(pattern string, opts ...CompareOption) bool
@@ -2276,15 +2374,28 @@ func (p *Path) MatchesPattern(pattern string, opts ...CompareOption) bool
 MatchesPattern reports whether this Path matches pattern, as [Path.MatchesPatternE](<#Path.MatchesPatternE>) does. It returns false on an error.
 
 <a name="Path.MatchesPatternE"></a>
-### func \(\*Path\) [MatchesPatternE](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_match.go#L18>)
+### func \(\*Path\) [MatchesPatternE](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_match.go#L28>)
 
 ```go
 func (p *Path) MatchesPatternE(pattern string, opts ...CompareOption) (bool, error)
 ```
 
-MatchesPatternE reports whether the Posix form of this Path matches pattern. It wraps [path.Match](<https://pkg.go.dev/path/#Match>) and adds "\*\*", which matches any number of names. Patterns separate names with forward slashes. The match is case\-sensitive, unless opts holds [CaseInsensitive](<#CaseSensitive>).
+MatchesPatternE reports whether the Posix form of this Path matches pattern. The whole Posix form must match, not a part of it. Patterns separate names with forward slashes and use the syntax of doublestar, which extends [path.Match](<https://pkg.go.dev/path/#Match>):
 
-An empty pattern returns [ErrEmptyPattern](<#ErrPathlib>), and a malformed pattern returns [ErrBadPattern](<#ErrPathlib>).
+```
+pattern  matches
+*        any sequence of characters except "/"
+?        any single character except "/"
+**       any number of names, also none, as a whole name such as in
+         "a/**/b" or "**/*.go", and "*" anywhere else
+[a-z]    one character of the class, or outside it for [!a-z] or [^a-z]
+{a,b/c}  one of the alternatives, which are patterns themselves
+\c       the character c, such as \* or \{
+```
+
+The match is case\-sensitive, unless opts holds [CaseInsensitive](<#CaseSensitive>).
+
+An empty pattern returns [ErrEmptyPattern](<#ErrPathlib>), and a malformed pattern returns [ErrBadPattern](<#ErrPathlib>) with [path.ErrBadPattern](<https://pkg.go.dev/path/#ErrBadPattern>) as the underlying error.
 
 <a name="Path.Parent"></a>
 ### func \(\*Path\) [Parent](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L14>)
@@ -2296,13 +2407,13 @@ func (p *Path) Parent() *Path
 Parent returns the parent directory of this Path. It wraps [path.Dir](<https://pkg.go.dev/path/#Dir>). The parent of "/" is "/", and the parent of "." and of a single name is ".".
 
 <a name="Path.Parts"></a>
-### func \(\*Path\) [Parts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L20>)
+### func \(\*Path\) [Parts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L21>)
 
 ```go
 func (p *Path) Parts() []string
 ```
 
-Parts returns the names of this Path. A volume anchor, such as "C:", is the first part, and a UNC anchor is left out. The root "/" has no parts.
+Parts returns the names of this Path. A volume anchor, such as "C:", is the first part, and a UNC anchor is left out. The root "/" has no parts, so \`\\\\host\\share\` has none either, and \`C:\\\` and "C:" have their volume alone.
 
 <a name="Path.ReadSymlinkTarget"></a>
 ### func \(\*Path\) [ReadSymlinkTarget](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L130>)
@@ -2368,7 +2479,7 @@ Resolve returns the absolute path of this Path with every symbolic link resolved
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failed resolution returns [ErrResolve](<#ErrInvalidFilter>). The errors of Path.MakeAbsolute apply.
 
 <a name="Path.Split"></a>
-### func \(\*Path\) [Split](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L42>)
+### func \(\*Path\) [Split](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L40>)
 
 ```go
 func (p *Path) Split() (*Path, string)
@@ -2388,7 +2499,7 @@ Stat returns the [FileInfo](<#FileInfo>) of this Path. It wraps [os.Stat](<https
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure returns [ErrStat](<#ErrInvalidFilter>).
 
 <a name="Path.Stem"></a>
-### func \(\*Path\) [Stem](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L84>)
+### func \(\*Path\) [Stem](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L79>)
 
 ```go
 func (p *Path) Stem() string
@@ -2397,7 +2508,7 @@ func (p *Path) Stem() string
 Stem returns the base name of this Path without its extensions. Leading dots belong to the stem, so the stem of ".bashrc" is ".bashrc". The root "/" has the stem "".
 
 <a name="Path.String"></a>
-### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L196>)
+### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L206>)
 
 ```go
 func (p *Path) String() string
@@ -2417,7 +2528,7 @@ SymlinkTo creates a symbolic link at linkPath that points to this Path, as [Crea
 If this Path does not exist, [ErrNotExist](<#ErrInvalidFilter>) is returned. The errors of CreateSymlink apply.
 
 <a name="Path.ToPosix"></a>
-### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L206>)
+### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L216>)
 
 ```go
 func (p *Path) ToPosix() string
@@ -2426,7 +2537,7 @@ func (p *Path) ToPosix() string
 ToPosix returns this Path with forward slashes, including its Windows anchor, such as "C:/a".
 
 <a name="Path.ToWindows"></a>
-### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L212>)
+### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L222>)
 
 ```go
 func (p *Path) ToWindows() string
@@ -2435,7 +2546,7 @@ func (p *Path) ToWindows() string
 ToWindows returns this Path with backslashes, including its Windows anchor, such as \`C:\\a\`.
 
 <a name="Path.TrimWindowsAnchor"></a>
-### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L233>)
+### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L247>)
 
 ```go
 func (p *Path) TrimWindowsAnchor() *Path
@@ -2444,7 +2555,7 @@ func (p *Path) TrimWindowsAnchor() *Path
 TrimWindowsAnchor returns a copy of this Path without its Windows anchor.
 
 <a name="Path.UnmarshalText"></a>
-### func \(\*Path\) [UnmarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L254>)
+### func \(\*Path\) [UnmarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L268>)
 
 ```go
 func (p *Path) UnmarshalText(text []byte) error
@@ -2523,7 +2634,7 @@ The iterator yields every entry with a nil error. A failure yields a nil Path an
 The iterator checks ctx before each entry. A done ctx yields ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>). The errors of [Path.Walk](<#Path.Walk>) apply.
 
 <a name="Path.WindowsUNCRoot"></a>
-### func \(\*Path\) [WindowsUNCRoot](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L167>)
+### func \(\*Path\) [WindowsUNCRoot](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L162>)
 
 ```go
 func (p *Path) WindowsUNCRoot() string
@@ -2532,7 +2643,7 @@ func (p *Path) WindowsUNCRoot() string
 WindowsUNCRoot returns the UNC root of this Path in the native form of the platform, such as \`\\\\host\\share\` on Windows and "//host/share" elsewhere, or "" for a path without one.
 
 <a name="Path.WindowsVolume"></a>
-### func \(\*Path\) [WindowsVolume](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L156>)
+### func \(\*Path\) [WindowsVolume](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L151>)
 
 ```go
 func (p *Path) WindowsVolume() string
@@ -2541,13 +2652,15 @@ func (p *Path) WindowsVolume() string
 WindowsVolume returns the volume of this Path, such as "C:", or "" for a path without one.
 
 <a name="Path.WithName"></a>
-### func \(\*Path\) [WithName](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L31>)
+### func \(\*Path\) [WithName](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_transform.go#L42>)
 
 ```go
-func (p *Path) WithName(name string) *Path
+func (p *Path) WithName(name string) (*Path, error)
 ```
 
-WithName returns this Path with its base name replaced by name. The name is interpreted as a Posix path, as [Path.JoinStrings](<#Path.JoinStrings>) interprets it.
+WithName returns this Path with its base name replaced by name, so "dir/file.txt" with the name "other.txt" becomes "dir/other.txt". The Windows anchor is no name and stays in place. [Path.Join](<#Path.Join>) adds names.
+
+A Path without a name, for which [Path.Base](<#Path.Base>) returns ".", "..", or "/", returns [ErrNoName](<#ErrPathlib>). This holds for "C:", \`C:\\\`, and \`\\\\host\\share\` as well. A name that is empty, is "." or "..", or contains a slash or a backslash returns [ErrInvalidName](<#ErrPathlib>) with the name. Both errors report this Path.
 
 <a name="PathError"></a>
 ## type [PathError](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_path.go#L26-L33>)
