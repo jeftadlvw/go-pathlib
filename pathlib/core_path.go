@@ -19,6 +19,8 @@
 //	│  │  ├─ empty                   ErrEmptyPattern
 //	│  │  └─ malformed               ErrBadPattern
 //	│  ├─ not_absolute               ErrNotAbsolute
+//	│  ├─ no_name                    ErrNoName
+//	│  ├─ name                       ErrInvalidName        (*NameError)
 //	│  ├─ filter                     ErrInvalidFilter
 //	│  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 //	│  └─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)

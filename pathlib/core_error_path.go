@@ -153,12 +153,12 @@ func posixPaths(paths []Path) []string {
 	return posix
 }
 
-// pathErr returns an error of kind kind that concerns paths.
+// pathErr returns an error of a given kind that concerns paths.
 func pathErr(kind *ErrorKind, paths ...Path) error {
 	return wrapError(kind, &PathError{paths: slices.Clone(paths)})
 }
 
-// wrapErr returns an error of kind kind that concerns paths and is caused by
+// wrapErr returns an error of a given kind that concerns paths and is caused by
 // cause.
 func wrapErr(kind *ErrorKind, cause error, paths ...Path) error {
 	return wrapError(kind, &PathError{paths: slices.Clone(paths), err: cause})

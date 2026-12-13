@@ -72,7 +72,7 @@ package of go-errkit.
 | Error kind type | `ErrorKind`, with the root error kind `ErrPathlib` |
 | Error kinds | the `Err*` values in `core_error_kinds.go`, `fs_error_kinds.go`, and `io_error_kinds.go` |
 | `wrapError` | gives a cause an error kind and returns the unexported `wrappedError` |
-| Causes | the cause types `PathError` for most error kinds, `PatternError` below `ErrInvalidPattern`, `FileModeError` for `ErrInvalidFileMode`, and `OpenModeError` for `ErrInvalidOpenMode`, the `os` error for `ErrLookup`, and the error of the walk callback or the context for `ErrWalkInterrupted` |
+| Causes | the cause types `PathError` for most error kinds, `PatternError` below `ErrInvalidPattern`, `NameError` for `ErrInvalidName`, `FileModeError` for `ErrInvalidFileMode`, and `OpenModeError` for `ErrInvalidOpenMode`, the `os` error for `ErrLookup`, and the error of the walk callback or the context for `ErrWalkInterrupted` |
 | Descriptions | `slog.LogValuer` and `json.Marshaler` of `wrappedError` and of each cause type |
 
 The cause types follow "Give a Cause a Type of Its Own" of the model. Most
@@ -91,6 +91,7 @@ Code creates errors through the helpers built on `wrapError`:
   caused by another error, such as a check that finds a missing path with
   `wrapErr(ErrNotExist, fs.ErrNotExist, p)`.
 - `patternErr(kind, pattern, cause, paths...)` for a rejected pattern.
+- `nameErr(name, paths...)` for a rejected name.
 - `fileModeErr(fileMode, paths...)` for a rejected file mode, and
   `openModeErr(openMode, paths...)` for a rejected open mode.
 - `wrapError(ErrLookup, err)` for a failed lookup of a well-known directory.

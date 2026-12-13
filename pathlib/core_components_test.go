@@ -428,7 +428,6 @@ func TestPath_HasBackslash(t *testing.T) {
 		{Name: "Windows path converts backslashes", Input: NewPathFromWindows(`C:\a\b`), Expect: false},
 		{Name: "Windows UNC path", Input: NewPathFromWindows(`\\host\share\a`), Expect: false},
 		{Name: "JoinStrings keeps backslash as name character", Input: NewPathFromPosix("a").JoinStrings(`b\c`), Expect: true},
-		{Name: "WithName keeps backslash as name character", Input: NewPathFromPosix("a/b").WithName(`c\d`), Expect: true},
 		{Name: "OS path", Input: NewPath(`a\b`), Expect: !runningOnWindows},
 		{Name: "Unmarshalled path", Input: func() *Path {
 			p := &Path{}

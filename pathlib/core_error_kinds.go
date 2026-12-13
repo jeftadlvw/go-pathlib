@@ -39,6 +39,17 @@ var (
 	// It is a member of the ErrInvalid group.
 	ErrNotAbsolute = defineError(ErrInvalid, "not_absolute", "path must be absolute")
 
+	// ErrNoName is returned when an operation requires a path that ends in a
+	// name, and [Path.Base] returns ".", "..", or "/" for the path, as for "C:"
+	// or `C:\`. It is a member of the ErrInvalid group.
+	ErrNoName = defineError(ErrInvalid, "no_name", "path must end in a name")
+
+	// ErrInvalidName is returned when a name or a part of a name, such as a
+	// suffix, contains a slash or a backslash, or when a name is empty, ".",
+	// or "..". It is a member of the ErrInvalid group. Its cause is a
+	// *[NameError].
+	ErrInvalidName = defineError(ErrInvalid, "name", "invalid name")
+
 	// ErrRelImpossible is returned when one path cannot be made relative to
 	// another. Match it with errors.Is to catch every error kind below.
 	ErrRelImpossible = defineError(ErrPathlib, "rel_impossible", "cannot make path relative to the other")

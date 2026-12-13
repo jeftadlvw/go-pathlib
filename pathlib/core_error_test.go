@@ -17,7 +17,7 @@ import (
 func allKinds() []*ErrorKind {
 	return []*ErrorKind{
 		ErrPathlib,
-		ErrInvalid, ErrInvalidPattern, ErrEmptyPattern, ErrBadPattern, ErrNotAbsolute,
+		ErrInvalid, ErrInvalidPattern, ErrEmptyPattern, ErrBadPattern, ErrNotAbsolute, ErrNoName, ErrInvalidName,
 		ErrInvalidFilter, ErrInvalidFileMode, ErrInvalidOpenMode,
 		ErrRelImpossible, ErrAnchorMismatch,
 		ErrNotExist, ErrParentNotExist,
