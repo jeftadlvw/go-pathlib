@@ -142,10 +142,22 @@ Variants of a function share its name and add suffixes in this order:
   `<group>_<concern>.go`, such as `io.go` or `core_compare.go`. The groups
   and their prefixes are defined in `bundle.json`. `tools/bundle` merges the
   files of the groups into single-file bundles.
-- Code of the `core` group uses no code of another group, so the `core`
-  bundle compiles on its own. Its doc comments link no identifier of another
+- Code of the `core` group uses no code of another group. The `integration`
+  group uses the `core` group alone. Both make up the `core` bundle, which
+  compiles on its own. Their doc comments link no identifier of another
   group, because the link is dead in the `core` bundle. The other groups are
   bundled together and may use each other.
+- The `integration` group implements interfaces of the standard library for
+  the types of the library, and method forms of third-party libraries that
+  need no import, such as `ValidatorValue`. Its files are named
+  `integration_<library>.go`, such as `integration_sql.go`. The cause types
+  of a library live in `integration_<library>_error.go`, and its error kinds
+  in `integration_error_kinds.go`.
+- An integration that imports a third-party package is an extension module.
+  It lives in `extensions/<name>/` with a `go.mod` of its own, and its
+  package is named like its directory, such as `pathlibvalidator`. It holds
+  the package comment in the file named after the integrated library, such
+  as `validator.go`. Its tests use its own package.
 - A file holds one concern, such as the comparison of paths. A type lives in
   the file of its concern, together with its constructors and methods. A
   type that serves several concerns gets a file named after it, such as
@@ -275,6 +287,8 @@ Types that are built once and only read afterwards.
 - The library has no runtime dependencies. Each bundle is a single file
   that compiles with the standard library alone.
 - Test-only dependencies are limited to `testify`.
+- An extension module depends on go-pathlib, the one library it integrates
+  with, and `testify` for its tests.
 - Third-party code the library needs is vendored, never imported.
   `vendor.json` pins each component, and `just vendor` writes the
   declarations its entry points reach into

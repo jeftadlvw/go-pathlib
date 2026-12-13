@@ -16,6 +16,7 @@ The library ships in two forms:
 | Path | Holds |
 | --- | --- |
 | `pathlib/` | the library, a single package split into groups by filename prefix |
+| `extensions/` | the extension modules, one Go module per integrated third-party library |
 | `bundle.json` | the groups and the bundles built from them |
 | `tools/bundle/` | the bundler, which merges the groups into single files |
 | `docs/pathlib.md` | the API reference, generated from the doc comments |
@@ -41,7 +42,8 @@ The library ships in two forms:
   [golangci-lint](https://golangci-lint.run). `just` lists the recipes of the
   `Justfile`.
 - Before opening a pull request, run `just fmt`, `just lint`,
-  `just check-chars`, and `just test`.
+  `just check-chars`, and `just test`. `just lint` and `just test` cover the
+  root module and every extension module.
 - A change to the groups or to the code a group uses is verified with
   `just bundle`, which writes the bundles and compiles them.
 - A change to a doc comment is followed by `just docs`, which updates
@@ -70,9 +72,9 @@ package of go-errkit.
 | Part | In pathlib |
 | --- | --- |
 | Error kind type | `ErrorKind`, with the root error kind `ErrPathlib` |
-| Error kinds | the `Err*` values in `core_error_kinds.go`, `fs_error_kinds.go`, and `io_error_kinds.go` |
+| Error kinds | the `Err*` values in `core_error_kinds.go`, `integration_error_kinds.go`, `fs_error_kinds.go`, and `io_error_kinds.go` |
 | `wrapError` | gives a cause an error kind and returns the unexported `wrappedError` |
-| Causes | the cause types `PathError` for most error kinds, `PatternError` below `ErrInvalidPattern`, `NameError` for `ErrInvalidName`, `FileModeError` for `ErrInvalidFileMode`, and `OpenModeError` for `ErrInvalidOpenMode`, the `os` error for `ErrLookup`, and the error of the walk callback or the context for `ErrWalkInterrupted` |
+| Causes | the cause types `PathError` for most error kinds, `PatternError` below `ErrInvalidPattern`, `NameError` for `ErrInvalidName`, `FileModeError` for `ErrInvalidFileMode`, `OpenModeError` for `ErrInvalidOpenMode`, and `SQLValueError` for `ErrInvalidSQLValue`, the `os` error for `ErrLookup`, and the error of the walk callback or the context for `ErrWalkInterrupted` |
 | Descriptions | `slog.LogValuer` and `json.Marshaler` of `wrappedError` and of each cause type |
 
 The cause types follow "Give a Cause a Type of Its Own" of the model. Most
