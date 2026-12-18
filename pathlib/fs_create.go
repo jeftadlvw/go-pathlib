@@ -1,4 +1,5 @@
-// fs_create.go holds the creation of files, directories, and symbolic links.
+// fs_create.go holds the creation of files, directories, symbolic links, and
+// hard links.
 
 package pathlib
 
@@ -217,6 +218,17 @@ func MkDirWithOptions(path *Path, options DirOptions) (bool, error) {
 // symlinkTarget, which may be relative or absolute. The parent directory of
 // symlinkPath must exist. It wraps [os.Symlink].
 //
+// A symlink is an entry of its own that holds the path symlinkTarget. Reads
+// and writes through the symlink reach the target, whose mode and owner apply.
+// Removing the target breaks the symlink, and removing the symlink leaves the
+// target untouched. [CreateHardLink] creates a second name of a file.
+//
+// symlinkTarget may be missing, a file, or a directory, and it may be on
+// another filesystem or volume. A relative symlinkTarget is resolved from the
+// directory of symlinkPath. Some filesystems, such as FAT32 and exFAT, have no
+// symlinks. On Windows, creating a symlink needs a privilege, which elevated
+// administrators hold and Developer Mode grants.
+//
 // An existing symlinkPath returns [ErrExist], and this includes a broken
 // symlink. A missing parent directory returns [ErrParentNotExist], and denied
 // access returns [ErrPermissionDenied]. Any other failure to check the path
@@ -242,6 +254,71 @@ func CreateSymlink(symlinkTarget, symlinkPath *Path) error {
 	return nil
 }
 
+// CreateHardLink creates a hard link at linkPath to the file at target. The
+// parent directory of linkPath must exist. It wraps [os.Link].
+//
+// A hard link is a second name of the same file. All names share the content,
+// the mode, and the owner of the file, so a write through one name shows
+// through every other. The file exists until its last name is removed. A
+// symlink as target is followed, so linkPath names the file the symlink points
+// to. [CreateSymlink] creates an entry of its own that holds a path.
+//
+// Hard links name files alone, never directories. All names of a file are on
+// one filesystem or volume. Some filesystems, such as FAT32 and exFAT, have no
+// hard links. On Windows, NTFS creates hard links without a privilege.
+//
+// A missing target returns [ErrNotExist], and this includes a broken symlink.
+// A directory target returns [ErrNotFile]. An existing linkPath returns
+// [ErrExist], and this includes a broken symlink. A missing parent directory
+// returns [ErrParentNotExist], and denied access returns
+// [ErrPermissionDenied]. Any other failure to check a path returns [ErrStat],
+// and the errors of [Path.Resolve] apply to a symlink target.
+//
+// A target on another filesystem or volume than linkPath returns
+// [ErrCrossDevice]. Its paths are the linked file, which is target with its
+// symlinks resolved, and linkPath. A filesystem without hard links returns
+// [ErrUnsupported] where the operating system reports the link as unsupported.
+// Linux reports it as denied access, which returns ErrPermissionDenied. Any
+// other failed creation returns [ErrCreate].
+func CreateHardLink(target, linkPath *Path) error {
+	targetInfo, err := target.Stat()
+	if err != nil {
+		return err
+	}
+	if targetInfo.IsDir() {
+		return pathErr(ErrNotFile, *target)
+	}
+
+	exists, err := lexists(linkPath)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return wrapErr(ErrExist, fs.ErrExist, *linkPath)
+	}
+
+	if !linkPath.Parent().Exists() {
+		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *linkPath)
+	}
+
+	// os.Link follows a symlink on some systems and links the symlink itself
+	// on others, so the symlink is resolved to link the same file everywhere.
+	file := target
+	if target.IsSymlink() {
+		file, err = target.Resolve()
+		if err != nil {
+			return err
+		}
+	}
+
+	err = os.Link(file.String(), linkPath.String())
+	if err != nil {
+		return osLinkErr(err, *file, *linkPath)
+	}
+
+	return nil
+}
+
 // SymlinkTo creates a symbolic link at linkPath that points to this Path, as
 // [CreateSymlink] does.
 //
@@ -253,6 +330,12 @@ func (p *Path) SymlinkTo(linkPath *Path) error {
 	}
 
 	return CreateSymlink(p, linkPath)
+}
+
+// HardLinkTo creates a hard link at linkPath to the file at this Path, as
+// [CreateHardLink] does. The errors of CreateHardLink apply.
+func (p *Path) HardLinkTo(linkPath *Path) error {
+	return CreateHardLink(p, linkPath)
 }
 
 // checkCreateTarget checks the path an entry is created at and reports whether

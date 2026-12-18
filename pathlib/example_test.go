@@ -89,6 +89,51 @@ func ExampleCreateTempDirWithOptions() {
 	// true
 }
 
+// A hard link is a second name of the same file, so a write through one name
+// shows through the other.
+func ExampleCreateHardLink() {
+	dir, dispose, err := pathlib.CreateTempDir()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = dispose() }()
+
+	original := dir.JoinStrings("original.txt")
+	link := dir.JoinStrings("link.txt")
+
+	_, err = pathlib.WriteString(original, "first")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	err = pathlib.CreateHardLink(original, link)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	_, err = pathlib.WriteString(link, "second")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	content, err := pathlib.ReadFileToString(original)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(content)
+	fmt.Println(original.EqualsFS(link))
+
+	// Output:
+	// second
+	// true
+}
+
 // fs.WalkDir passes the slash-separated names of the file system of Path.FS,
 // and NewPathFromPosix joined to the Path turns a name back into a Path.
 func ExamplePath_FS() {

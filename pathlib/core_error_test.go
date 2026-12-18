@@ -24,6 +24,7 @@ func allKinds() []*ErrorKind {
 		ErrExist, ErrFileExist, ErrDirExist, ErrNotEmptyDir,
 		ErrPermissionDenied,
 		ErrWrongType, ErrNotFile, ErrNotDir, ErrNotSymlink, ErrTypeMismatch, ErrUnsupportedType,
+		ErrCrossDevice, ErrUnsupported,
 		ErrOperation, ErrLookup, ErrStat, ErrOpen, ErrRead, ErrReadDir, ErrReadSymlink, ErrResolve,
 		ErrCreate, ErrWrite, ErrCopy, ErrRemove, ErrSetMode, ErrSetTimes,
 		ErrWalkInterrupted,

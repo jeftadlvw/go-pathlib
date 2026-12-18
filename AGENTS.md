@@ -104,22 +104,6 @@ asked.
   cannot be named `unsupported` below `ErrWrongType`, because
   `ErrUnsupportedType` has that code. Options of the creating functions could later take an owner, so a file
   never exists with the wrong owner.
-- **Hard links.** `CreateHardLink(target, linkPath)` would wrap `os.Link`, and
-  the support of `os.Root` would offer it through `os.Root.Link`. `moveEntry`
-  already hard links files internally. The difficulty is the documentation, so
-  users can choose between a hard link and a symlink. A hard link is a second
-  name of the same file. All names share content, mode, and owner, and the file
-  exists until its last name is removed. A symlink is an entry of its own that
-  holds a path. Its target may be relative, missing, a directory, or on another
-  filesystem. Hard links have these limits:
-  - They name files alone, never directories.
-  - All names are on the same filesystem or volume.
-  - Some filesystems, such as FAT32 and exFAT, have none.
-
-  Windows creates a hard link on NTFS without the privilege a symlink needs.
-  The doc comments of `CreateHardLink` and `CreateSymlink` state these
-  properties, and the README gets a guide. The failures of these limits need
-  error kinds, such as one for a link across filesystems.
 - **Support of `os.Root`.** Operations relative to an open `os.Root` keep every
   path inside the root, also through symlinks and "..". Wrapping them changes
   the API below `Path` at its base, so it waits for a release of its own.

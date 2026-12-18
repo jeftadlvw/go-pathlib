@@ -1,6 +1,7 @@
 package pathlib
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -580,6 +581,156 @@ func TestCreateSymlink(t *testing.T) {
 	})
 }
 
+func TestCreateHardLink(t *testing.T) {
+	t.Parallel()
+
+	type Input struct {
+		Setup func(*testing.T, *Path) (target *Path, linkPath *Path)
+	}
+
+	cases := []TestCase[Input, *ErrorKind]{
+		{
+			Name: "File target",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				target := writeTempFile(t, root, "target.txt", "content")
+				return target, root.JoinStrings("link.txt")
+			}},
+			Expect: nil,
+		},
+		{
+			Name: "Symlink target links the file it points to",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				writeTempFile(t, root, "target.txt", "content")
+				symlink := createTempSymlinkAbs(t, root, "target.txt", "symlink")
+				return symlink, root.JoinStrings("link.txt")
+			}},
+			Expect: nil,
+		},
+		{
+			Name: "Link path already exists",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				target := writeTempFile(t, root, "target.txt", "content")
+				existing := writeTempFile(t, root, "existing.txt", "")
+				return target, existing
+			}},
+			Expect: ErrExist,
+		},
+		{
+			Name: "Link path is a broken symlink",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				target := writeTempFile(t, root, "target.txt", "content")
+				broken := createTempSymlinkAbs(t, root, "missing", "link")
+				return target, broken
+			}},
+			Expect: ErrExist,
+		},
+		{
+			Name: "Link parent directory does not exist",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				target := writeTempFile(t, root, "target.txt", "content")
+				return target, root.JoinStrings("nonexistent_dir", "link.txt")
+			}},
+			Expect: ErrParentNotExist,
+		},
+		{
+			Name: "Target does not exist",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				return root.JoinStrings("missing.txt"), root.JoinStrings("link.txt")
+			}},
+			Expect: ErrNotExist,
+		},
+		{
+			Name: "Target is a broken symlink",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				broken := createTempSymlinkAbs(t, root, "missing", "symlink")
+				return broken, root.JoinStrings("link.txt")
+			}},
+			Expect: ErrNotExist,
+		},
+		{
+			Name: "Target is a directory",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				return createTempDir(t, root, "target_dir"), root.JoinStrings("link")
+			}},
+			Expect: ErrNotFile,
+		},
+		{
+			Name: "Target is a symlink to a directory",
+			Input: Input{Setup: func(t *testing.T, root *Path) (*Path, *Path) {
+				t.Helper()
+
+				createTempDir(t, root, "target_dir")
+				symlink := createTempSymlinkAbs(t, root, "target_dir", "symlink")
+				return symlink, root.JoinStrings("link")
+			}},
+			Expect: ErrNotFile,
+		},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input Input, expect *ErrorKind) {
+		t.Helper()
+
+		root := setupTempDir(t)
+		target, linkPath := input.Setup(t, root)
+		err := CreateHardLink(target, linkPath)
+		if expect != nil {
+			require.ErrorIs(t, err, expect)
+			return
+		}
+		if errors.Is(err, ErrUnsupported) {
+			t.Skip("the filesystem of the temporary directory has no hard links")
+		}
+		require.NoError(t, err)
+		requireHardLinked(t, target, linkPath)
+	})
+}
+
+func TestPath_HardLinkTo(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[string, *ErrorKind]{
+		{Name: "Existing file", Input: "target.txt", Expect: nil},
+		{Name: "Missing file", Input: "missing.txt", Expect: ErrNotExist},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input string, expect *ErrorKind) {
+		t.Helper()
+
+		root := setupTempDir(t)
+		writeTempFile(t, root, "target.txt", "content")
+		target := root.JoinStrings(input)
+		linkPath := root.JoinStrings("link.txt")
+
+		err := target.HardLinkTo(linkPath)
+		if expect != nil {
+			require.ErrorIs(t, err, expect)
+			requireLExists(t, false, linkPath)
+			return
+		}
+		if errors.Is(err, ErrUnsupported) {
+			t.Skip("the filesystem of the temporary directory has no hard links")
+		}
+		require.NoError(t, err)
+		requireHardLinked(t, target, linkPath)
+	})
+}
+
 func TestCreate_BrokenSymlinks(t *testing.T) {
 	t.Parallel()
 
@@ -642,4 +793,25 @@ func TestCreateFileWithOptions_SymlinkToFile(t *testing.T) {
 	content, err := os.ReadFile(target.String())
 	require.NoError(t, err)
 	require.Equal(t, "content", string(content), "the target is not truncated")
+}
+
+// requireHardLinked checks that linkPath is a second name of the file at
+// target. Both names share the file and its content, and a write through
+// linkPath shows through target.
+func requireHardLinked(t *testing.T, target, linkPath *Path) {
+	t.Helper()
+
+	require.False(t, linkPath.IsSymlink(), "a hard link is no symlink")
+	require.True(t, linkPath.EqualsFS(target), "both names share the file")
+
+	content, err := ReadFileToString(linkPath)
+	require.NoError(t, err)
+	require.Equal(t, "content", content)
+
+	_, err = WriteString(linkPath, "changed")
+	require.NoError(t, err)
+
+	content, err = ReadFileToString(target)
+	require.NoError(t, err)
+	require.Equal(t, "changed", content, "a write through the link shows through the target")
 }

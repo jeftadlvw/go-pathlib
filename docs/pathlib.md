@@ -30,7 +30,8 @@ pathlib                          ErrPathlib
 │  ├─ name                       ErrInvalidName        (*NameError)
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
-│  └─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
+│  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
+│  └─ sql_value                  ErrInvalidSQLValue    (*SQLValueError)
 ├─ rel_impossible                ErrRelImpossible
 │  └─ anchor_mismatch            ErrAnchorMismatch
 ├─ not_exist                     ErrNotExist
@@ -46,6 +47,8 @@ pathlib                          ErrPathlib
 │  ├─ not_symlink                ErrNotSymlink
 │  ├─ mismatch                   ErrTypeMismatch
 │  └─ unsupported                ErrUnsupportedType
+├─ cross_device                  ErrCrossDevice
+├─ unsupported                   ErrUnsupported
 ├─ operation                     ErrOperation
 │  ├─ lookup                     ErrLookup             (os error only)
 │  ├─ stat                       ErrStat
@@ -129,6 +132,7 @@ missing.txt
 - [func CopyFromFS\(fsys fs.FS, destination \*Path\) error](<#CopyFromFS>)
 - [func CreateFile\(path \*Path\) error](<#CreateFile>)
 - [func CreateFileWithOptions\(path \*Path, options FileOptions\) \(bool, error\)](<#CreateFileWithOptions>)
+- [func CreateHardLink\(target, linkPath \*Path\) error](<#CreateHardLink>)
 - [func CreateSymlink\(symlinkTarget, symlinkPath \*Path\) error](<#CreateSymlink>)
 - [func CreateTempDir\(\) \(\*Path, DisposeFunc, error\)](<#CreateTempDir>)
 - [func CreateTempDirWithOptions\(options TempPathOptions\) \(\*Path, DisposeFunc, error\)](<#CreateTempDirWithOptions>)
@@ -182,6 +186,12 @@ missing.txt
 - [type FileOptions](<#FileOptions>)
   - [func DefaultFileOptions\(\) FileOptions](<#DefaultFileOptions>)
 - [type FilterFunc](<#FilterFunc>)
+- [type FlagValue](<#FlagValue>)
+  - [func NewFlagValue\(target \*\*Path\) \*FlagValue](<#NewFlagValue>)
+  - [func \(f \*FlagValue\) Get\(\) any](<#FlagValue.Get>)
+  - [func \(f \*FlagValue\) Set\(value string\) error](<#FlagValue.Set>)
+  - [func \(f \*FlagValue\) String\(\) string](<#FlagValue.String>)
+  - [func \(f \*FlagValue\) Type\(\) string](<#FlagValue.Type>)
 - [type GlobOptionFilterType](<#GlobOptionFilterType>)
   - [func \(f GlobOptionFilterType\) String\(\) string](<#GlobOptionFilterType.String>)
   - [func \(f GlobOptionFilterType\) Valid\(\) bool](<#GlobOptionFilterType.Valid>)
@@ -219,7 +229,9 @@ missing.txt
   - [func \(p \*Path\) AbsoluteFrom\(base \*Path\) \(\*Path, error\)](<#Path.AbsoluteFrom>)
   - [func \(p \*Path\) AddNameSuffix\(suffix string\) \(\*Path, error\)](<#Path.AddNameSuffix>)
   - [func \(p \*Path\) Anchor\(\) string](<#Path.Anchor>)
+  - [func \(p \*Path\) AppendText\(b \[\]byte\) \(\[\]byte, error\)](<#Path.AppendText>)
   - [func \(p \*Path\) Base\(\) string](<#Path.Base>)
+  - [func \(p \*Path\) Compare\(other \*Path\) int](<#Path.Compare>)
   - [func \(p \*Path\) Copy\(\) \*Path](<#Path.Copy>)
   - [func \(p \*Path\) Equals\(other \*Path, opts ...CompareOption\) bool](<#Path.Equals>)
   - [func \(p \*Path\) EqualsFS\(other \*Path\) bool](<#Path.EqualsFS>)
@@ -237,6 +249,7 @@ missing.txt
   - [func \(p \*Path\) GlobSeqWithOptionsContext\(ctx context.Context, pattern string, options GlobOptions\) iter.Seq2\[\*Path, error\]](<#Path.GlobSeqWithOptionsContext>)
   - [func \(p \*Path\) GlobWithOptions\(pattern string, options GlobOptions\) \(\[\]\*Path, error\)](<#Path.GlobWithOptions>)
   - [func \(p \*Path\) GlobWithOptionsContext\(ctx context.Context, pattern string, options GlobOptions\) \(\[\]\*Path, error\)](<#Path.GlobWithOptionsContext>)
+  - [func \(p \*Path\) HardLinkTo\(linkPath \*Path\) error](<#Path.HardLinkTo>)
   - [func \(p \*Path\) HasBackslash\(\) bool](<#Path.HasBackslash>)
   - [func \(p \*Path\) HasDotName\(\) bool](<#Path.HasDotName>)
   - [func \(p \*Path\) HasExtensions\(\) bool](<#Path.HasExtensions>)
@@ -271,6 +284,7 @@ missing.txt
   - [func \(p \*Path\) RelativeFrom\(other \*Path\) \(\*Path, error\)](<#Path.RelativeFrom>)
   - [func \(p \*Path\) RelativeTo\(other \*Path\) \(\*Path, error\)](<#Path.RelativeTo>)
   - [func \(p \*Path\) Resolve\(\) \(\*Path, error\)](<#Path.Resolve>)
+  - [func \(p \*Path\) Scan\(value any\) error](<#Path.Scan>)
   - [func \(p \*Path\) Split\(\) \(\*Path, string\)](<#Path.Split>)
   - [func \(p \*Path\) Stat\(\) \(\*FileInfo, error\)](<#Path.Stat>)
   - [func \(p \*Path\) Stem\(\) string](<#Path.Stem>)
@@ -280,6 +294,8 @@ missing.txt
   - [func \(p \*Path\) ToWindows\(\) string](<#Path.ToWindows>)
   - [func \(p \*Path\) TrimWindowsAnchor\(\) \*Path](<#Path.TrimWindowsAnchor>)
   - [func \(p \*Path\) UnmarshalText\(text \[\]byte\) error](<#Path.UnmarshalText>)
+  - [func \(p \*Path\) ValidatorValue\(\) any](<#Path.ValidatorValue>)
+  - [func \(p \*Path\) Value\(\) \(driver.Value, error\)](<#Path.Value>)
   - [func \(p \*Path\) Walk\(walkFunc WalkFunc\) error](<#Path.Walk>)
   - [func \(p \*Path\) WalkContext\(ctx context.Context, walkFunc WalkFunc\) error](<#Path.WalkContext>)
   - [func \(p \*Path\) WalkR\(walkFunc WalkRFunc\) error](<#Path.WalkR>)
@@ -304,6 +320,11 @@ missing.txt
   - [func \(e \*PatternError\) Unwrap\(\) error](<#PatternError.Unwrap>)
 - [type RemoveOptions](<#RemoveOptions>)
   - [func DefaultRemoveOptions\(\) RemoveOptions](<#DefaultRemoveOptions>)
+- [type SQLValueError](<#SQLValueError>)
+  - [func \(e \*SQLValueError\) Error\(\) string](<#SQLValueError.Error>)
+  - [func \(e \*SQLValueError\) LogValue\(\) slog.Value](<#SQLValueError.LogValue>)
+  - [func \(e \*SQLValueError\) MarshalJSON\(\) \(\[\]byte, error\)](<#SQLValueError.MarshalJSON>)
+  - [func \(e \*SQLValueError\) ValueType\(\) string](<#SQLValueError.ValueType>)
 - [type TempPathOptions](<#TempPathOptions>)
 - [type WalkFunc](<#WalkFunc>)
 - [type WalkRFunc](<#WalkRFunc>)
@@ -516,6 +537,16 @@ var (
     // ErrWrongType group.
     ErrUnsupportedType = defineError(ErrWrongType, "unsupported", "file type is not supported")
 
+    // ErrCrossDevice is returned when the target and the link of a hard link
+    // are on different filesystems or volumes. The paths are [target, link].
+    ErrCrossDevice = defineError(ErrPathlib, "cross_device", "paths are on different filesystems")
+
+    // ErrUnsupported is returned when the filesystem or the operating system
+    // does not support an operation, such as a hard link on a filesystem
+    // without hard links. The underlying error matches
+    // [errors.ErrUnsupported].
+    ErrUnsupported = defineError(ErrPathlib, "unsupported", "operation is not supported")
+
     // ErrStat is returned when a path could not be stat'ed. It is a member of
     // the [ErrOperation] group.
     ErrStat = defineError(ErrOperation, "stat", "could not stat path")
@@ -599,6 +630,18 @@ var (
 )
 ```
 
+<a name="ErrInvalidSQLValue"></a>Error kinds returned by the integration group.
+
+```go
+var (
+    // ErrInvalidSQLValue is returned when a value of a database cannot be
+    // scanned into a Path, because it is SQL NULL or neither a string nor a
+    // byte slice. It is a member of the [ErrInvalid] group. Its cause is an
+    // *[SQLValueError].
+    ErrInvalidSQLValue = defineError(ErrInvalid, "sql_value", "SQL value must be a string or a byte slice")
+)
+```
+
 <a name="AppendBytes"></a>
 ## func [AppendBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L185>)
 
@@ -654,7 +697,7 @@ Files are created with mode 0o666 and the execute bits of their source, and dire
 A missing parent directory of destination returns [ErrParentNotExist](<#ErrInvalidFilter>). An existing non\-directory returns [ErrNotDir](<#ErrInvalidFilter>), a directory with entries returns [ErrNotEmptyDir](<#ErrInvalidFilter>), and any other existing entry returns [ErrExist](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check destination returns [ErrStat](<#ErrInvalidFilter>), [ErrOpen](<#ErrInvalidFilter>), or [ErrReadDir](<#ErrInvalidFilter>), and any other failure of the copy returns [ErrNotExist](<#ErrInvalidFilter>), [ErrExist](<#ErrInvalidFilter>), or [ErrCopy](<#ErrInvalidFilter>). The underlying error of a failed copy names the entry it concerns.
 
 <a name="CreateFile"></a>
-## func [CreateFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L89>)
+## func [CreateFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L90>)
 
 ```go
 func CreateFile(path *Path) error
@@ -667,7 +710,7 @@ CreateFile never truncates. An existing file returns [ErrFileExist](<#ErrInvalid
 The errors of CreateFileWithOptions apply.
 
 <a name="CreateFileWithOptions"></a>
-## func [CreateFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L109>)
+## func [CreateFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L110>)
 
 ```go
 func CreateFileWithOptions(path *Path, options FileOptions) (bool, error)
@@ -679,14 +722,100 @@ An existing file returns [ErrFileExist](<#ErrInvalidFilter>), unless FileOptions
 
 A FileOptions.CreateMode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), and any other failed update of the times returns [ErrSetTimes](<#ErrInvalidFilter>).
 
+<a name="CreateHardLink"></a>
+## func [CreateHardLink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L283>)
+
+```go
+func CreateHardLink(target, linkPath *Path) error
+```
+
+CreateHardLink creates a hard link at linkPath to the file at target. The parent directory of linkPath must exist. It wraps [os.Link](<https://pkg.go.dev/os/#Link>).
+
+A hard link is a second name of the same file. All names share the content, the mode, and the owner of the file, so a write through one name shows through every other. The file exists until its last name is removed. A symlink as target is followed, so linkPath names the file the symlink points to. [CreateSymlink](<#CreateSymlink>) creates an entry of its own that holds a path.
+
+Hard links name files alone, never directories. All names of a file are on one filesystem or volume. Some filesystems, such as FAT32 and exFAT, have no hard links. On Windows, NTFS creates hard links without a privilege.
+
+A missing target returns [ErrNotExist](<#ErrInvalidFilter>), and this includes a broken symlink. A directory target returns [ErrNotFile](<#ErrInvalidFilter>). An existing linkPath returns [ErrExist](<#ErrInvalidFilter>), and this includes a broken symlink. A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check a path returns [ErrStat](<#ErrInvalidFilter>), and the errors of [Path.Resolve](<#Path.Resolve>) apply to a symlink target.
+
+A target on another filesystem or volume than linkPath returns [ErrCrossDevice](<#ErrInvalidFilter>). Its paths are the linked file, which is target with its symlinks resolved, and linkPath. A filesystem without hard links returns [ErrUnsupported](<#ErrInvalidFilter>) where the operating system reports the link as unsupported. Linux reports it as denied access, which returns ErrPermissionDenied. Any other failed creation returns [ErrCreate](<#ErrInvalidFilter>).
+
+<details><summary>Example</summary>
+<p>
+
+A hard link is a second name of the same file, so a write through one name shows through the other.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/jeftadlvw/go-pathlib/pathlib"
+)
+
+func main() {
+	dir, dispose, err := pathlib.CreateTempDir()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = dispose() }()
+
+	original := dir.JoinStrings("original.txt")
+	link := dir.JoinStrings("link.txt")
+
+	_, err = pathlib.WriteString(original, "first")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	err = pathlib.CreateHardLink(original, link)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	_, err = pathlib.WriteString(link, "second")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	content, err := pathlib.ReadFileToString(original)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(content)
+	fmt.Println(original.EqualsFS(link))
+
+}
+```
+
+#### Output
+
+```
+second
+true
+```
+
+</p>
+</details>
+
 <a name="CreateSymlink"></a>
-## func [CreateSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L224>)
+## func [CreateSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L236>)
 
 ```go
 func CreateSymlink(symlinkTarget, symlinkPath *Path) error
 ```
 
 CreateSymlink creates a symbolic link at symlinkPath that points to symlinkTarget, which may be relative or absolute. The parent directory of symlinkPath must exist. It wraps [os.Symlink](<https://pkg.go.dev/os/#Symlink>).
+
+A symlink is an entry of its own that holds the path symlinkTarget. Reads and writes through the symlink reach the target, whose mode and owner apply. Removing the target breaks the symlink, and removing the symlink leaves the target untouched. [CreateHardLink](<#CreateHardLink>) creates a second name of a file.
+
+symlinkTarget may be missing, a file, or a directory, and it may be on another filesystem or volume. A relative symlinkTarget is resolved from the directory of symlinkPath. Some filesystems, such as FAT32 and exFAT, have no symlinks. On Windows, creating a symlink needs a privilege, which elevated administrators hold and Developer Mode grants.
 
 An existing symlinkPath returns [ErrExist](<#ErrInvalidFilter>), and this includes a broken symlink. A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>).
 
@@ -824,7 +953,7 @@ The caller calls the returned [DisposeFunc](<#DisposeFunc>) to remove the file. 
 A missing TempPathOptions.BaseDir returns [ErrNotExist](<#ErrInvalidFilter>), and one that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), both with the base directory as their path.
 
 <a name="MkDir"></a>
-## func [MkDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L155>)
+## func [MkDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L156>)
 
 ```go
 func MkDir(path *Path) error
@@ -835,7 +964,7 @@ MkDir creates a directory at path with [DefaultDirMode](<#DefaultDirMode>). The 
 The errors of [MkDirWithOptions](<#MkDirWithOptions>) apply.
 
 <a name="MkDirWithOptions"></a>
-## func [MkDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L176>)
+## func [MkDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L177>)
 
 ```go
 func MkDirWithOptions(path *Path, options DirOptions) (bool, error)
@@ -1066,7 +1195,7 @@ func (o CompareOption) Valid() bool
 Valid reports whether the option is one of the defined CompareOption constants.
 
 <a name="DirOptions"></a>
-## type [DirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L37-L56>)
+## type [DirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L38-L57>)
 
 DirOptions configures the creation of a directory. The zero value creates a new directory with [DefaultDirMode](<#DefaultDirMode>) in an existing parent directory and refuses an existing one.
 
@@ -1094,7 +1223,7 @@ type DirOptions struct {
 ```
 
 <a name="DefaultDirOptions"></a>
-### func [DefaultDirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L70>)
+### func [DefaultDirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L71>)
 
 ```go
 func DefaultDirOptions() DirOptions
@@ -1349,7 +1478,7 @@ func (e *FileModeError) Paths() []Path
 Paths returns a copy of the paths the error concerns. It may be empty.
 
 <a name="FileOptions"></a>
-## type [FileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L14-L32>)
+## type [FileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L15-L33>)
 
 FileOptions configures the creation of a file. The zero value creates a new file with [DefaultFileMode](<#DefaultFileMode>) and refuses an existing one.
 
@@ -1376,7 +1505,7 @@ type FileOptions struct {
 ```
 
 <a name="DefaultFileOptions"></a>
-### func [DefaultFileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L60>)
+### func [DefaultFileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L61>)
 
 ```go
 func DefaultFileOptions() FileOptions
@@ -1392,6 +1521,111 @@ FilterFunc reports whether a glob includes the entry at path.
 ```go
 type FilterFunc func(path *Path) bool
 ```
+
+<a name="FlagValue"></a>
+## type [FlagValue](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L21-L25>)
+
+FlagValue is a command\-line flag that sets a \*Path variable. It implements [flag.Value](<https://pkg.go.dev/flag/#Value>) and [flag.Getter](<https://pkg.go.dev/flag/#Getter>). Its Type method names the value "path" in the help text of flag packages that ask for it, such as github.com/spf13/pflag.
+
+A FlagValue interprets an argument by [NewPath](<#NewPath>), because the operating system hands arguments over. [Path.UnmarshalText](<#Path.UnmarshalText>) interprets text as serialized data, so [flag.TextVar](<https://pkg.go.dev/flag/#TextVar>) reads a backslash on Posix as a separator.
+
+A FlagValue replaces the \*Path of its variable and never changes a Path in place. It is not safe for concurrent use.
+
+```go
+type FlagValue struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A FlagValue sets a \*Path variable from a command\-line argument. The current Path of the variable is the default.
+
+```go
+package main
+
+import (
+	"flag"
+	"fmt"
+
+	"github.com/jeftadlvw/go-pathlib/pathlib"
+)
+
+func main() {
+	dir := pathlib.NewPathFromPosix("out")
+
+	flags := flag.NewFlagSet("build", flag.ContinueOnError)
+	flags.Var(pathlib.NewFlagValue(&dir), "dir", "the output directory")
+
+	err := flags.Parse([]string{"-dir", "build/release"})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(dir.ToPosix())
+
+}
+```
+
+#### Output
+
+```
+build/release
+```
+
+</p>
+</details>
+
+<a name="NewFlagValue"></a>
+### func [NewFlagValue](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L32>)
+
+```go
+func NewFlagValue(target **Path) *FlagValue
+```
+
+NewFlagValue returns a FlagValue that sets target. The current \*Path of target is the default value of the flag. It may be nil, for a flag without a default.
+
+NewFlagValue panics if target is nil.
+
+<a name="FlagValue.Get"></a>
+### func \(\*FlagValue\) [Get](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L72>)
+
+```go
+func (f *FlagValue) Get() any
+```
+
+Get returns the current \*Path of the flag. It holds a nil \*Path for a flag without a Path and for the zero FlagValue.
+
+<a name="FlagValue.Set"></a>
+### func \(\*FlagValue\) [Set](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L56>)
+
+```go
+func (f *FlagValue) Set(value string) error
+```
+
+Set sets the variable of the flag to the Path of value, interpreted by [NewPath](<#NewPath>). It never fails.
+
+Set panics on the zero FlagValue, which has no variable.
+
+<a name="FlagValue.String"></a>
+### func \(\*FlagValue\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L43>)
+
+```go
+func (f *FlagValue) String() string
+```
+
+String returns the current Path of the flag in the native form of the platform, as [Path.String](<#Path.String>) returns it. A flag without a Path and the zero FlagValue return "".
+
+<a name="FlagValue.Type"></a>
+### func \(\*FlagValue\) [Type](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_flag.go#L66>)
+
+```go
+func (f *FlagValue) Type() string
+```
+
+Type returns "path", the name of the value of the flag in a help text.
 
 <a name="GlobOptionFilterType"></a>
 ## type [GlobOptionFilterType](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob_filter.go#L11>)
@@ -1717,13 +1951,13 @@ func DefaultOpenOptions() OpenOptions
 DefaultOpenOptions returns the options [OpenFile](<#OpenFile>) uses. They open a file with [OpenReadWrite](<#OpenRead>), which keeps its content, and create a missing one with mode 0o644.
 
 <a name="Path"></a>
-## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L72-L86>)
+## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L76-L90>)
 
 Path is a filesystem path. It holds the path in a canonical Posix form and is immutable.
 
 [NewPath](<#NewPath>) creates a Path from a string of the operating system. [NewPathFromPosix](<#NewPathFromPosix>) and [NewPathFromWindows](<#NewPathFromWindows>) interpret a string in one format on every platform.
 
-A Path implements [fmt.Stringer](<https://pkg.go.dev/fmt/#Stringer>), [encoding.TextMarshaler](<https://pkg.go.dev/encoding/#TextMarshaler>), and [encoding.TextUnmarshaler](<https://pkg.go.dev/encoding/#TextUnmarshaler>).
+A Path implements [fmt.Stringer](<https://pkg.go.dev/fmt/#Stringer>), [encoding.TextMarshaler](<https://pkg.go.dev/encoding/#TextMarshaler>), [encoding.TextAppender](<https://pkg.go.dev/encoding/#TextAppender>), [encoding.TextUnmarshaler](<https://pkg.go.dev/encoding/#TextUnmarshaler>), [database/sql.Scanner](<https://pkg.go.dev/database/sql/#Scanner>), and [database/sql/driver.Valuer](<https://pkg.go.dev/database/sql/driver/#Valuer>).
 
 ```go
 type Path struct {
@@ -1732,7 +1966,7 @@ type Path struct {
 ```
 
 <a name="NewCache"></a>
-### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L185>)
+### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L189>)
 
 ```go
 func NewCache() (*Path, error)
@@ -1743,7 +1977,7 @@ NewCache returns the Path of the cache directory of the user. It wraps [os.UserC
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewConfig"></a>
-### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L171>)
+### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L175>)
 
 ```go
 func NewConfig() (*Path, error)
@@ -1754,7 +1988,7 @@ NewConfig returns the Path of the configuration directory of the user. It wraps 
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewCwd"></a>
-### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L143>)
+### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L147>)
 
 ```go
 func NewCwd() (*Path, error)
@@ -1765,7 +1999,7 @@ NewCwd returns the Path of the current working directory. It wraps [os.Getwd](<h
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewHome"></a>
-### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L157>)
+### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L161>)
 
 ```go
 func NewHome() (*Path, error)
@@ -1776,7 +2010,7 @@ NewHome returns the Path of the home directory of the user. It wraps [os.UserHom
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewPath"></a>
-### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L95>)
+### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L99>)
 
 ```go
 func NewPath(path string) *Path
@@ -1787,7 +2021,7 @@ NewPath returns the Path of a string the operating system handed over, such as t
 It calls [NewPathFromWindows](<#NewPathFromWindows>) on Windows and [NewPathFromPosix](<#NewPathFromPosix>) on every other platform, so one string can result in different paths. A string in a known format, such as a serialized path, goes to the constructor of that format, which returns the same Path on every platform.
 
 <a name="NewPathFromParts"></a>
-### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L134>)
+### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L138>)
 
 ```go
 func NewPathFromParts(parts ...string) *Path
@@ -1796,7 +2030,7 @@ func NewPathFromParts(parts ...string) *Path
 NewPathFromParts returns the Path of parts, joined as [Path.JoinStrings](<#Path.JoinStrings>) joins them.
 
 <a name="NewPathFromPosix"></a>
-### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L111>)
+### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L115>)
 
 ```go
 func NewPathFromPosix(path string) *Path
@@ -1807,7 +2041,7 @@ NewPathFromPosix returns the Path of a Posix path string on every platform. A ba
 It cleans the path with [path.Clean](<https://pkg.go.dev/path/#Clean>). A single forward slash separates names, "." names and resolvable ".." names are removed, and trailing slashes are dropped. Names keep their whitespace and casing. The empty string becomes ".", and "/.." becomes "/".
 
 <a name="NewPathFromWindows"></a>
-### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L128>)
+### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L132>)
 
 ```go
 func NewPathFromWindows(path string) *Path
@@ -1861,6 +2095,15 @@ Anchor returns the anchor of this Path in the native form of the platform.
 
 An absolute Posix path has the anchor "/". A Windows path has its volume, such as "C:", or its UNC root, such as \`\\\\host\\share\` on Windows and "//host/share" elsewhere. A relative path has the anchor "".
 
+<a name="Path.AppendText"></a>
+### func \(\*Path\) [AppendText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_text.go#L14>)
+
+```go
+func (p *Path) AppendText(b []byte) ([]byte, error)
+```
+
+AppendText appends the Posix form of this Path to b and returns the extended buffer. It implements [encoding.TextAppender](<https://pkg.go.dev/encoding/#TextAppender>).
+
 <a name="Path.Base"></a>
 ### func \(\*Path\) [Base](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L48>)
 
@@ -1870,8 +2113,65 @@ func (p *Path) Base() string
 
 Base returns the last name of this Path. It wraps [path.Base](<https://pkg.go.dev/path/#Base>). The Windows anchor is no name, so a path without names returns what the same path without its anchor returns. "C:" returns "." and \`C:\\\` returns "/".
 
+<a name="Path.Compare"></a>
+### func \(\*Path\) [Compare](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_cmp.go#L20>)
+
+```go
+func (p *Path) Compare(other *Path) int
+```
+
+Compare returns \-1 if this Path sorts before other, 0 if they are equal, and \+1 if this Path sorts after other. It has the form of [cmp.Compare](<https://pkg.go.dev/cmp/#Compare>), as the comparison functions of [slices.SortFunc](<https://pkg.go.dev/slices/#SortFunc>) have.
+
+Compare orders paths by their names, as [Path.ToPosix](<#Path.ToPosix>) writes them. Names compare byte\-wise and case\-sensitively, and a Path sorts before the paths below it. "a" sorts before "a/b", and "a/b" sorts before "a.b". Compare returns 0 exactly when [Path.Equals](<#Path.Equals>) without options reports equality.
+
+A nil Path sorts before every other Path. Two nil Paths are equal.
+
+<details><summary>Example</summary>
+<p>
+
+Compare sorts paths name by name, so a directory comes right before the paths below it.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/jeftadlvw/go-pathlib/pathlib"
+)
+
+func main() {
+	paths := []*pathlib.Path{
+		pathlib.NewPathFromPosix("docs.md"),
+		pathlib.NewPathFromPosix("docs/b.md"),
+		pathlib.NewPathFromPosix("docs"),
+		pathlib.NewPathFromPosix("docs/a.md"),
+	}
+
+	slices.SortFunc(paths, (*pathlib.Path).Compare)
+
+	for _, p := range paths {
+		fmt.Println(p.ToPosix())
+	}
+
+}
+```
+
+#### Output
+
+```
+docs
+docs/a.md
+docs/b.md
+docs.md
+```
+
+</p>
+</details>
+
 <a name="Path.Copy"></a>
-### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L195>)
+### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L199>)
 
 ```go
 func (p *Path) Copy() *Path
@@ -1951,7 +2251,7 @@ func (p *Path) ExtensionParts() []string
 ExtensionParts returns the extensions of this Path without their dots, such as "tar" and "gz". See [Path.Extension](<#Path.Extension>).
 
 <a name="Path.FS"></a>
-### func \(\*Path\) [FS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_dirfs.go#L18>)
+### func \(\*Path\) [FS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_iofs.go#L19>)
 
 ```go
 func (p *Path) FS() fs.FS
@@ -2111,6 +2411,15 @@ func (p *Path) GlobWithOptionsContext(ctx context.Context, pattern string, optio
 ```
 
 GlobWithOptionsContext returns the entries below this Path that match pattern, as [Path.GlobWithOptions](<#Path.GlobWithOptions>) does. A done ctx interrupts the glob, which returns the entries matched until then and ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>).
+
+<a name="Path.HardLinkTo"></a>
+### func \(\*Path\) [HardLinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L337>)
+
+```go
+func (p *Path) HardLinkTo(linkPath *Path) error
+```
+
+HardLinkTo creates a hard link at linkPath to the file at this Path, as [CreateHardLink](<#CreateHardLink>) does. The errors of CreateHardLink apply.
 
 <a name="Path.HasBackslash"></a>
 ### func \(\*Path\) [HasBackslash](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L72>)
@@ -2356,7 +2665,7 @@ MakeAbsolute returns this Path joined to the working directory if it is relative
 A working directory that cannot be determined returns [ErrLookup](<#ErrPathlib>).
 
 <a name="Path.MarshalText"></a>
-### func \(\*Path\) [MarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L255>)
+### func \(\*Path\) [MarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_text.go#L8>)
 
 ```go
 func (p *Path) MarshalText() ([]byte, error)
@@ -2478,6 +2787,19 @@ Resolve returns the absolute path of this Path with every symbolic link resolved
 
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failed resolution returns [ErrResolve](<#ErrInvalidFilter>). The errors of Path.MakeAbsolute apply.
 
+<a name="Path.Scan"></a>
+### func \(\*Path\) [Scan](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql.go#L23>)
+
+```go
+func (p *Path) Scan(value any) error
+```
+
+Scan sets this Path to value, a string or a byte slice of a database. It interprets value by [NewPathFromWindows](<#NewPathFromWindows>), as [Path.UnmarshalText](<#Path.UnmarshalText>) does, so a Path stored by [Path.Value](<#Path.Value>) scans back to an equal Path. It implements [database/sql.Scanner](<https://pkg.go.dev/database/sql/#Scanner>).
+
+Scan changes this Path in place for [database/sql](<https://pkg.go.dev/database/sql/>), which fills a destination it owns. The library never shares a \*Path with its caller, so only Paths the caller owns change.
+
+SQL NULL and a value of any other type return [ErrInvalidSQLValue](<#ErrInvalidSQLValue>) and leave this Path unchanged. A column that may be NULL scans into a field of type \*Path, which database/sql sets to nil for NULL, or into a [database/sql.Null](<https://pkg.go.dev/database/sql/#Null>) of Path.
+
 <a name="Path.Split"></a>
 ### func \(\*Path\) [Split](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_components.go#L40>)
 
@@ -2508,7 +2830,7 @@ func (p *Path) Stem() string
 Stem returns the base name of this Path without its extensions. Leading dots belong to the stem, so the stem of ".bashrc" is ".bashrc". The root "/" has the stem "".
 
 <a name="Path.String"></a>
-### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L206>)
+### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L210>)
 
 ```go
 func (p *Path) String() string
@@ -2517,7 +2839,7 @@ func (p *Path) String() string
 String returns this Path in the native form of the platform. It is the form of [Path.ToWindows](<#Path.ToWindows>) on Windows and the form of [Path.ToPosix](<#Path.ToPosix>) on every other platform.
 
 <a name="Path.SymlinkTo"></a>
-### func \(\*Path\) [SymlinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L250>)
+### func \(\*Path\) [SymlinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L327>)
 
 ```go
 func (p *Path) SymlinkTo(linkPath *Path) error
@@ -2528,7 +2850,7 @@ SymlinkTo creates a symbolic link at linkPath that points to this Path, as [Crea
 If this Path does not exist, [ErrNotExist](<#ErrInvalidFilter>) is returned. The errors of CreateSymlink apply.
 
 <a name="Path.ToPosix"></a>
-### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L216>)
+### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L220>)
 
 ```go
 func (p *Path) ToPosix() string
@@ -2537,7 +2859,7 @@ func (p *Path) ToPosix() string
 ToPosix returns this Path with forward slashes, including its Windows anchor, such as "C:/a".
 
 <a name="Path.ToWindows"></a>
-### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L222>)
+### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L226>)
 
 ```go
 func (p *Path) ToWindows() string
@@ -2546,7 +2868,7 @@ func (p *Path) ToWindows() string
 ToWindows returns this Path with backslashes, including its Windows anchor, such as \`C:\\a\`.
 
 <a name="Path.TrimWindowsAnchor"></a>
-### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L247>)
+### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L251>)
 
 ```go
 func (p *Path) TrimWindowsAnchor() *Path
@@ -2555,7 +2877,7 @@ func (p *Path) TrimWindowsAnchor() *Path
 TrimWindowsAnchor returns a copy of this Path without its Windows anchor.
 
 <a name="Path.UnmarshalText"></a>
-### func \(\*Path\) [UnmarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L268>)
+### func \(\*Path\) [UnmarshalText](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_text.go#L27>)
 
 ```go
 func (p *Path) UnmarshalText(text []byte) error
@@ -2566,6 +2888,26 @@ UnmarshalText sets this Path to text, interpreted by [NewPathFromWindows](<#NewP
 The Windows interpretation keeps the anchors [Path.MarshalText](<#Path.MarshalText>) writes with forward slashes, such as "c:/" or "//host/share".
 
 UnmarshalText changes this Path in place for decoders such as [encoding/json](<https://pkg.go.dev/encoding/json/>), which fill a field they own. The library never shares a \*Path with its caller, so only Paths the caller owns change.
+
+<a name="Path.ValidatorValue"></a>
+### func \(\*Path\) [ValidatorValue](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_validator.go#L11>)
+
+```go
+func (p *Path) ValidatorValue() any
+```
+
+ValidatorValue returns this Path in the native form of the platform, as [Path.String](<#Path.String>) returns it. It has the method form of the Valuer interface of github.com/go\-playground/validator/v10, so the string tags of that library, such as "file" or "dir", check a field of type \*Path. The string is the form the operating system receives, which [NewPath](<#NewPath>) reads back.
+
+<a name="Path.Value"></a>
+### func \(\*Path\) [Value](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql.go#L40>)
+
+```go
+func (p *Path) Value() (driver.Value, error)
+```
+
+Value returns the Posix form of this Path as a string. It implements [database/sql/driver.Valuer](<https://pkg.go.dev/database/sql/driver/#Valuer>).
+
+A nil Path returns nil, which a database stores as SQL NULL.
 
 <a name="Path.Walk"></a>
 ### func \(\*Path\) [Walk](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L75>)
@@ -2824,6 +3166,62 @@ func DefaultRemoveOptions() RemoveOptions
 ```
 
 DefaultRemoveOptions returns the options [Remove](<#Remove>) uses. They remove a file or an empty directory and refuse a missing path.
+
+<a name="SQLValueError"></a>
+## type [SQLValueError](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L21-L25>)
+
+SQLValueError is the cause of the errors of [ErrInvalidSQLValue](<#ErrInvalidSQLValue>). It holds the Go type of the rejected value.
+
+Read it with [errors.AsType](<https://pkg.go.dev/errors/#AsType>):
+
+```
+sqlValueErr, ok := errors.AsType[*SQLValueError](err)
+if ok { use(sqlValueErr.ValueType()) }
+```
+
+An SQLValueError is immutable.
+
+```go
+type SQLValueError struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="SQLValueError.Error"></a>
+### func \(\*SQLValueError\) [Error](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L34>)
+
+```go
+func (e *SQLValueError) Error() string
+```
+
+Error renders the Go type of the rejected value.
+
+<a name="SQLValueError.LogValue"></a>
+### func \(\*SQLValueError\) [LogValue](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L39>)
+
+```go
+func (e *SQLValueError) LogValue() slog.Value
+```
+
+LogValue describes the Go type of the rejected value.
+
+<a name="SQLValueError.MarshalJSON"></a>
+### func \(\*SQLValueError\) [MarshalJSON](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L44>)
+
+```go
+func (e *SQLValueError) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON describes the Go type of the rejected value.
+
+<a name="SQLValueError.ValueType"></a>
+### func \(\*SQLValueError\) [ValueType](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L29>)
+
+```go
+func (e *SQLValueError) ValueType() string
+```
+
+ValueType returns the Go type of the rejected value, as the %T verb of [fmt](<https://pkg.go.dev/fmt/>) prints it, such as "int64". SQL NULL has the type "\<nil\>".
 
 <a name="TempPathOptions"></a>
 ## type [TempPathOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L21-L28>)

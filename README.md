@@ -110,9 +110,6 @@ The only thing the library needs now is real-world usage in projects to catch mi
 - [ ] parallelize recursive filesystem walking and globbing
 - [ ] check the state and apply a modification on the same entry, such as through an open file, so no other process can replace a path in between
 
-**Planned extensions**
-- [ ] integration into [go-validator](https://github.com/go-playground/validator) (custom field types and validators)
-
 This is a non-exhaustive list. Feel free to suggest other features and integrations!
 
 ## Guides and Rationales
@@ -157,6 +154,26 @@ All three are nil-safe. Never compare paths with `==`, which compares pointers.
 When libraries require/allow integer-based comparisons, use `Compare` to order paths name by name. It returns 0 exactly when `Equals` without options reports equality.
 
 Pattern matching (`MatchesPattern`) and globbing (`Glob`, `List`, `ListFiles`, `ListDirs`, `HasGlobMatch`) are case-sensitive by default as well. Pass `CaseInsensitive`, or set `GlobOptions.CaseSensitivity` to it, to ignore casing. The zero value of `CompareOption` is `CaseSensitive`, so a zero `GlobOptions{}` is strict too.
+
+### Hard links and symlinks
+`CreateHardLink` and `CreateSymlink` both give a file another path.
+
+A hard link is a second name of the same file. All names are equal and share the content, the mode and the owner, and the file exists until its last name is removed. Use hard links to keep one file under several names on one filesystem, such as to store identical files once or to keep a file after its first name is removed. Hard links cannot name directories or reach across filesystems or volumes.
+
+A symlink is an entry of its own that points to another path. It can point at a directory, at a path on another filesystem, at a path that does not exist yet, or at a path whose file changes (e.g. a "current" link to the latest release).
+
+| | Hard link | Symlink |
+| --- | --- | --- |
+| Directory as target | Returns `ErrNotFile`. | Allowed. |
+| Target on another filesystem or volume | Returns `ErrCrossDevice`. | Allowed. |
+| Missing target | Returns `ErrNotExist`. | Allowed. The symlink is broken until the target exists. On Windows, it becomes a file symlink, which does not work for a directory created there later. |
+| Relative target | Relative to the working directory, as every `Path`. | Relative to the directory of the symlink. |
+| Target removed | The file stays under its other names. | The symlink breaks. |
+| Another file put at the target path | The link keeps the old file. | The symlink reaches the new file. |
+| FAT32, exFAT | No hard links. | No symlinks. |
+| Windows | NTFS creates them without a privilege. | Needs a privilege, which elevated administrators hold and Developer Mode grants. |
+
+`Copy` copies a hard linked file as a new file of its own, while a symlink is copied as a symlink. `Path.ReadSymlinkTarget` returns the path a symlink holds. A hard link holds no path. It names the file directly. `EqualsFS` reports whether two names share a file. `EqualsFS` follows symlinks, so it also reports a symlink and its target as the same file and cannot tell a hard link from a symlink. Use `IsSymlink` to check whether a path is a symlink.
 
 ### Handling errors
 Check errors with `errors.Is` against the `Err*` values of pathlib:
@@ -216,6 +233,8 @@ pathlib                          ErrPathlib
 │  ├─ not_symlink                ErrNotSymlink
 │  ├─ mismatch                   ErrTypeMismatch
 │  └─ unsupported                ErrUnsupportedType
+├─ cross_device                  ErrCrossDevice
+├─ unsupported                   ErrUnsupported
 ├─ operation                     ErrOperation
 │  ├─ lookup                     ErrLookup             (os error only)
 │  ├─ stat                       ErrStat
@@ -263,6 +282,7 @@ Most code ported from `os` and `filepath` keeps compiling after switching to `*P
 | `os.OpenFile` flags | `OpenOptions.OpenMode` | An `OpenMode` constant replaces the flags, such as `OpenReadWrite` for `os.O_RDWR`. A mode that empties the file says so in its name, such as `OpenReadWriteTruncate` for `os.O_RDWR\|os.O_TRUNC`. |
 | `os.Stat`, `os.Lstat` | `Path.Stat`, `Path.Lstat` | Return a `*pathlib.FileInfo`, which implements `fs.FileInfo`. `Size` is 0 for every entry that is no regular file, such as a directory. `os.SameFile` reports false for a `FileInfo`. Use `FileInfo.SameFile` or `EqualsFS` instead. |
 | `os.Rename` | `Move`, `Rename` | Never replace an existing destination, also not one created during the call. A file is hard linked and its old name removed, a symlink is created anew, and a directory replaces at most an empty directory. Across filesystems, the entry is copied and removed. |
+| `os.Link` | `CreateHardLink`, `Path.HardLinkTo` | Follow a symlink as target on every platform, so the link names the file the symlink points to. `os.Link` links the symlink itself on some platforms. A directory target returns `ErrNotFile`, and a target on another filesystem or volume returns `ErrCrossDevice`. |
 | `filepath.IsLocal` | `Path.IsLocal` | Applies the Windows rules on every platform, so a backslash separates names and Windows device names such as `NUL` are not local. A device name with an extension, such as `nul.txt`, is not local either, and neither is a name with a NUL byte. The empty string becomes `.`, which is local. |
 | `os.DirFS` | `Path.FS` | Returns `os.DirFS` as it is. Its names, errors, and symlink handling are those of `io/fs`, and its errors carry no pathlib error kinds. |
 | `os.CopyFS` | `CopyFromFS` | Needs a missing or empty destination directory whose parent exists, as `Copy` does for a directory. |

@@ -86,6 +86,16 @@ var (
 	// ErrWrongType group.
 	ErrUnsupportedType = defineError(ErrWrongType, "unsupported", "file type is not supported")
 
+	// ErrCrossDevice is returned when the target and the link of a hard link
+	// are on different filesystems or volumes. The paths are [target, link].
+	ErrCrossDevice = defineError(ErrPathlib, "cross_device", "paths are on different filesystems")
+
+	// ErrUnsupported is returned when the filesystem or the operating system
+	// does not support an operation, such as a hard link on a filesystem
+	// without hard links. The underlying error matches
+	// [errors.ErrUnsupported].
+	ErrUnsupported = defineError(ErrPathlib, "unsupported", "operation is not supported")
+
 	// ErrStat is returned when a path could not be stat'ed. It is a member of
 	// the [ErrOperation] group.
 	ErrStat = defineError(ErrOperation, "stat", "could not stat path")

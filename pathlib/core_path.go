@@ -40,6 +40,8 @@
 //	│  ├─ not_symlink                ErrNotSymlink
 //	│  ├─ mismatch                   ErrTypeMismatch
 //	│  └─ unsupported                ErrUnsupportedType
+//	├─ cross_device                  ErrCrossDevice
+//	├─ unsupported                   ErrUnsupported
 //	├─ operation                     ErrOperation
 //	│  ├─ lookup                     ErrLookup             (os error only)
 //	│  ├─ stat                       ErrStat
