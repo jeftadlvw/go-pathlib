@@ -1,14 +1,35 @@
-// fs_create.go holds the creation of files, directories, symbolic links, and
-// hard links.
+// fs_create.go holds the creation of files, directories, symbolic links, hard
+// links, and entries with a unique name.
 
 package pathlib
 
 import (
 	"errors"
 	"io/fs"
+	"math/rand/v2"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
+
+const (
+	// tempAttempts is the number of names createTemp tries before it fails, as
+	// in os.CreateTemp.
+	tempAttempts = 10000
+
+	// tempFileMode is the mode of a file createTemp creates, as in
+	// os.CreateTemp.
+	tempFileMode FileMode = 0o600
+
+	// tempDirMode is the mode of a directory createTemp creates, as in
+	// os.MkdirTemp.
+	tempDirMode FileMode = 0o700
+)
+
+// errTempPatternSeparator is returned by createTemp for a pattern with a path
+// separator. os.CreateTemp returns the same message.
+var errTempPatternSeparator = errors.New("pattern contains path separator")
 
 // FileOptions configures the creation of a file. The zero value creates a new
 // file with [DefaultFileMode] and refuses an existing one.
@@ -190,45 +211,7 @@ func CreateSymlink(symlinkTarget, symlinkPath *Path) error {
 // Linux reports it as denied access, which returns ErrPermissionDenied. Any
 // other failed creation returns [ErrCreate].
 func CreateHardLink(target, linkPath *Path) error {
-	fsys := hostFS{}
-
-	targetInfo, err := stat(fsys, target)
-	if err != nil {
-		return err
-	}
-	if targetInfo.IsDir() {
-		return pathErr(ErrNotFile, *target)
-	}
-
-	found, err := lexists(fsys, linkPath)
-	if err != nil {
-		return err
-	}
-	if found {
-		return wrapErr(ErrExist, fs.ErrExist, *linkPath)
-	}
-
-	err = requireParent(fsys, linkPath)
-	if err != nil {
-		return err
-	}
-
-	// os.Link follows a symlink on some systems and links the symlink itself
-	// on others, so the symlink is resolved to link the same file everywhere.
-	file := target
-	if isSymlink(fsys, target) {
-		file, err = target.Resolve()
-		if err != nil {
-			return err
-		}
-	}
-
-	err = fsys.link(file, linkPath)
-	if err != nil {
-		return osLinkErr(err, *file, *linkPath)
-	}
-
-	return nil
+	return createHardLink(hostFS{}, target, linkPath)
 }
 
 // SymlinkTo creates a symbolic link at linkPath that points to this Path, as
@@ -362,6 +345,48 @@ func createSymlink(fsys fileSystem, symlinkTarget, symlinkPath *Path) error {
 	return nil
 }
 
+// createHardLink creates a hard link at linkPath in fsys to the file at
+// target, as [CreateHardLink] does.
+func createHardLink(fsys fileSystem, target, linkPath *Path) error {
+	targetInfo, err := stat(fsys, target)
+	if err != nil {
+		return err
+	}
+	if targetInfo.IsDir() {
+		return pathErr(ErrNotFile, *target)
+	}
+
+	found, err := lexists(fsys, linkPath)
+	if err != nil {
+		return err
+	}
+	if found {
+		return wrapErr(ErrExist, fs.ErrExist, *linkPath)
+	}
+
+	err = requireParent(fsys, linkPath)
+	if err != nil {
+		return err
+	}
+
+	// os.Link follows a symlink on some systems and links the symlink itself
+	// on others, so the symlink is resolved to link the same file everywhere.
+	file := target
+	if isSymlink(fsys, target) {
+		file, err = resolve(fsys, target)
+		if err != nil {
+			return err
+		}
+	}
+
+	err = fsys.link(file, linkPath)
+	if err != nil {
+		return osLinkErr(err, *file, *linkPath)
+	}
+
+	return nil
+}
+
 // checkCreateTarget checks the path an entry is created at in fsys and reports
 // whether the path exists. isKind reports whether the existing path has the
 // kind of the created entry.
@@ -397,4 +422,71 @@ func checkCreateTarget(
 	}
 
 	return true, nil
+}
+
+// createTemp creates an entry with a unique name in dir in fsys and returns its
+// path, as [os.CreateTemp] and [os.MkdirTemp] do. The name is pattern with its
+// last "*" replaced by a random number, or with the number appended if pattern
+// has no "*". With isDir, it creates a directory with tempDirMode, otherwise an
+// empty file with tempFileMode.
+//
+// If the name exists, it tries another number, up to tempAttempts times. A
+// pattern with a path separator returns errTempPatternSeparator. Any other
+// error is the error of fsys.
+func createTemp(fsys fileSystem, dir *Path, pattern string, isDir bool) (*Path, error) {
+	prefix, suffix, err := tempPatternParts(pattern)
+	if err != nil {
+		return nil, err
+	}
+
+	for range tempAttempts {
+		// The number only makes a collision unlikely. O_EXCL and Mkdir refuse
+		// an existing name, so the name is unique without a secure random.
+		number := strconv.FormatUint(uint64(rand.Uint32()), 10) //nolint:gosec
+		path := dir.Join(NewPath(prefix + number + suffix))
+
+		if isDir {
+			err = fsys.mkdir(path, tempDirMode)
+		} else {
+			err = createEmptyFile(fsys, path, tempFileMode)
+		}
+
+		if err == nil {
+			return path, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+	}
+
+	return nil, &fs.PathError{Op: "createtemp", Path: prefix + "*" + suffix, Err: fs.ErrExist}
+}
+
+// tempPatternParts splits pattern at its last "*" and returns the parts before
+// and after it, as os.CreateTemp does. Without "*", the whole pattern is the
+// prefix. A pattern with a path separator returns errTempPatternSeparator.
+func tempPatternParts(pattern string) (string, string, error) {
+	for i := range len(pattern) {
+		if os.IsPathSeparator(pattern[i]) {
+			return "", "", &fs.PathError{Op: "createtemp", Path: pattern, Err: errTempPatternSeparator}
+		}
+	}
+
+	pos := strings.LastIndexByte(pattern, '*')
+	if pos == -1 {
+		return pattern, "", nil
+	}
+
+	return pattern[:pos], pattern[pos+1:], nil
+}
+
+// createEmptyFile creates an empty file at path in fsys with mode. If path
+// exists, it returns the error of fsys, which matches fs.ErrExist.
+func createEmptyFile(fsys fileSystem, path *Path, mode FileMode) error {
+	file, err := fsys.openFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+
+	return file.Close()
 }

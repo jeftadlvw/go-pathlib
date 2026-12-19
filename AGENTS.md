@@ -29,6 +29,14 @@ Some rules of included files apply differently to agents:
 - Never add, remove, or upgrade dependencies unless asked.
 - Report violations of the conventions found in unrelated code. Do not fix them
   inside the current change.
+- Operations of the `fs`, `io`, and `root` groups call the operating system
+  through `fileSystem` in `fs_system.go`, so the host and `Root` share one
+  implementation. `hostFS` makes the calls for the paths of the host, and
+  `rootFS` through an `os.Root`. An internal function that takes a
+  `fileSystem` never calls an exported function or method of the library that
+  touches the filesystem, because those use the host. The `forbidigo` rule in
+  `.golangci.yml` rejects direct calls of the `os` and `path/filepath`
+  packages that touch the filesystem outside `hostFS`.
 
 ## Packaging and Distribution
 
@@ -68,8 +76,7 @@ asked.
   - The size, free space, and type of a filesystem (`statfs` on Unix, other calls
   on Windows).
   - File locks (`flock` on Unix, `LockFileEx` on Windows).
-  - Opening a file without following symlinks (`O_NOFOLLOW`), which belongs to
-  the support of `os.Root`.
+  - Opening a file without following symlinks (`O_NOFOLLOW`).
 - **Atomic checks and modifications.** A check of the state and the
   modification it guards should describe the same entry. The library should act
   on an open handle or use a call of the operating system that fails on its own,

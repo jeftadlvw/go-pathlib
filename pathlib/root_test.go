@@ -2,10 +2,12 @@ package pathlib
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"slices"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -113,6 +115,19 @@ func rootOperations() []rootOperation {
 		{"Copy from", func(r *Root, name *Path) error { return r.Copy(name, NewPathFromPosix("copy")) }},
 		{"Walk", func(r *Root, name *Path) error { return r.Walk(name, func(*Path) error { return nil }) }},
 		{"Glob", func(r *Root, name *Path) error { _, err := r.Glob(name, "*"); return err }},
+		{"Resolve", func(r *Root, name *Path) error { _, err := r.Resolve(name); return err }},
+		{"CreateHardLink from", func(r *Root, name *Path) error {
+			return r.CreateHardLink(name, NewPathFromPosix("link"))
+		}},
+		{"SymlinkTo from", func(r *Root, name *Path) error { return r.SymlinkTo(name, NewPathFromPosix("link")) }},
+		{"CreateTempFile in", func(r *Root, name *Path) error {
+			_, _, err := r.CreateTempFileWithOptions(TempPathOptions{BaseDir: name})
+			return err
+		}},
+		{"CreateTempDir in", func(r *Root, name *Path) error {
+			_, _, err := r.CreateTempDirWithOptions(TempPathOptions{BaseDir: name})
+			return err
+		}},
 	}
 }
 
@@ -132,6 +147,15 @@ func rootCreatingOperations() []rootOperation {
 		{"Copy to", func(r *Root, name *Path) error { return r.Copy(NewPathFromPosix("dir/file.txt"), name) }},
 		{"Move to", func(r *Root, name *Path) error { return r.Move(NewPathFromPosix("dir/file.txt"), name) }},
 		{"Lstat", func(r *Root, name *Path) error { _, err := r.Lstat(name); return err }},
+		{"CreateHardLink to", func(r *Root, name *Path) error {
+			return r.CreateHardLink(NewPathFromPosix("dir/file.txt"), name)
+		}},
+		{"SymlinkTo to", func(r *Root, name *Path) error {
+			return r.SymlinkTo(NewPathFromPosix("dir/file.txt"), name)
+		}},
+		{"CopyFromFS to", func(r *Root, name *Path) error {
+			return r.CopyFromFS(fstest.MapFS{"file.txt": {Data: []byte("x")}}, name)
+		}},
 		{"OpenRoot", func(r *Root, name *Path) error {
 			sub, err := r.OpenRoot(name)
 			if err == nil {
@@ -271,7 +295,7 @@ func TestRoot_RejectsEscapingNames(t *testing.T) {
 
 	operations := slices.Concat(rootOperations(), rootCreatingOperations())
 
-	// The first names leave the root by their text, the others through a
+	// The first names leave the root lexically, the others through a
 	// symlink in the middle of the name.
 	lexical := []string{"../outside/secret.txt", "dir/../../outside/secret.txt", "/etc/passwd"}
 	throughSymlinks := []string{"out/secret.txt", "abs/secret.txt", "out/new.txt", "abs/new/dir"}
@@ -353,6 +377,76 @@ func TestRoot_CreateSymlink(t *testing.T) {
 
 		require.NoError(t, err)
 		require.True(t, tree.root.IsSymlink(NewPathFromPosix(input[1])))
+	})
+}
+
+func TestRoot_CreateSymlink_AbsoluteTarget(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[[2]string, string]{
+		{Name: "beside the link", Input: [2]string{"dir/file.txt", "link"}, Expect: "dir/file.txt"},
+		{Name: "in the directory of the link", Input: [2]string{"dir/file.txt", "dir/link"}, Expect: "file.txt"},
+		{Name: "above the link", Input: [2]string{"dir/file.txt", "sub/link"}, Expect: "../dir/file.txt"},
+		{Name: "directory of the root", Input: [2]string{".", "sub/link"}, Expect: ".."},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input [2]string, expect string) {
+		t.Helper()
+
+		tree := setupHostileTree(t)
+		createTempDir(t, tree.dir, "sub")
+		link := NewPathFromPosix(input[1])
+
+		// The absolute target names a path inside the root.
+		target := tree.dir.Join(NewPathFromPosix(input[0]))
+		require.NoError(t, tree.root.CreateSymlink(target, link))
+
+		stored, err := tree.root.ReadSymlinkTarget(link)
+		require.NoError(t, err)
+		require.Equal(t, expect, stored.ToPosix())
+
+		resolved, err := tree.root.Resolve(link)
+		require.NoError(t, err)
+		require.Equal(t, NewPathFromPosix(input[0]).ToPosix(), resolved.ToPosix())
+	})
+
+	t.Run("outside", func(t *testing.T) {
+		t.Parallel()
+
+		tree := setupHostileTree(t)
+
+		require.ErrorIs(t, tree.root.CreateSymlink(tree.secret, NewPathFromPosix("link")), ErrOutsideRoot)
+		require.ErrorIs(t, tree.root.CreateSymlink(tree.dir.Parent(), NewPathFromPosix("link")), ErrOutsideRoot)
+		requireLExists(t, false, tree.dir.JoinStrings("link"))
+	})
+
+	t.Run("existing absolute symlink", func(t *testing.T) {
+		t.Parallel()
+
+		tree := setupHostileTree(t)
+		absolute := NewPathFromPosix("absolute")
+		require.NoError(t, CreateSymlink(tree.dir.JoinStrings("dir/file.txt"), tree.dir.Join(absolute)))
+
+		// os.Root follows no absolute symlink, also one inside the root.
+		target, err := tree.root.ReadSymlinkTarget(absolute)
+		require.NoError(t, err)
+		name, err := tree.root.Rel(target)
+		require.NoError(t, err)
+		require.Equal(t, "dir/file.txt", name.ToPosix())
+
+		_, err = tree.root.Resolve(absolute)
+		require.ErrorIs(t, err, ErrOutsideRoot)
+		_, err = tree.root.ReadFile(absolute)
+		require.Error(t, err)
+
+		// A copy holds the target relative, so the root follows it.
+		require.NoError(t, tree.root.Copy(absolute, NewPathFromPosix("dir/copy")))
+		copied, err := tree.root.ReadSymlinkTarget(NewPathFromPosix("dir/copy"))
+		require.NoError(t, err)
+		require.Equal(t, "file.txt", copied.ToPosix())
+		content, err := tree.root.ReadFileToString(NewPathFromPosix("dir/copy"))
+		require.NoError(t, err)
+		require.Equal(t, "inside", content)
 	})
 }
 
@@ -454,6 +548,209 @@ func TestRoot_Contains(t *testing.T) {
 	require.False(t, tree.root.Contains(tree.outside))
 	require.False(t, tree.root.Contains(tree.secret))
 	require.False(t, tree.root.Contains(NewPathFromPosix("dir")))
+}
+
+func TestRoot_Resolve(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[string, string]{
+		{Name: "base", Input: ".", Expect: "."},
+		{Name: "file", Input: "dir/file.txt", Expect: "dir/file.txt"},
+		{Name: "symlink inside", Input: "in", Expect: "dir"},
+		{Name: "through symlink inside", Input: "in/file.txt", Expect: "dir/file.txt"},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input string, expect string) {
+		t.Helper()
+
+		tree := setupHostileTree(t)
+
+		resolved, err := tree.root.Resolve(NewPathFromPosix(input))
+		require.NoError(t, err)
+		require.Equal(t, expect, resolved.ToPosix())
+	})
+}
+
+func TestRoot_Resolve_Errors(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[string, *ErrorKind]{
+		{Name: "missing", Input: "missing", Expect: ErrNotExist},
+		{Name: "below a missing name", Input: "missing/a", Expect: ErrNotExist},
+		{Name: "below a file", Input: "dir/file.txt/a", Expect: ErrNotExist},
+		{Name: "symlink outside", Input: "out/secret.txt", Expect: ErrOutsideRoot},
+		{Name: "absolute symlink", Input: "abs", Expect: ErrOutsideRoot},
+		{Name: "final symlink outside", Input: "dir/up", Expect: ErrOutsideRoot},
+		{Name: "dot-dot", Input: "../outside", Expect: ErrOutsideRoot},
+		{Name: "loop", Input: "loop", Expect: ErrResolve},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input string, expect *ErrorKind) {
+		t.Helper()
+
+		tree := setupHostileTree(t)
+		createTempSymlinkRel(t, tree.dir, "loop", "loop")
+
+		_, err := tree.root.Resolve(NewPathFromPosix(input))
+		require.ErrorIs(t, err, expect)
+	})
+
+	t.Run("closed root", func(t *testing.T) {
+		t.Parallel()
+
+		root, _ := setupRoot(t)
+		require.NoError(t, root.Close())
+
+		_, err := root.Resolve(NewPathFromPosix("."))
+		require.ErrorIs(t, err, ErrRootClosed)
+	})
+}
+
+func TestRoot_CreateHardLink(t *testing.T) {
+	t.Parallel()
+
+	root, dir := setupRoot(t)
+	writeTempFile(t, dir, "dir/file.txt", "inside")
+	createTempSymlinkRel(t, dir, "dir/file.txt", "link")
+	file := NewPathFromPosix("dir/file.txt")
+
+	err := root.CreateHardLink(file, NewPathFromPosix("hard"))
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip("the filesystem of the temporary directory has no hard links")
+	}
+	require.NoError(t, err)
+	require.False(t, root.IsSymlink(NewPathFromPosix("hard")))
+	require.True(t, root.EqualsFS(file, NewPathFromPosix("hard")))
+
+	_, err = root.WriteString(NewPathFromPosix("hard"), "shared")
+	require.NoError(t, err)
+	content, err := root.ReadFileToString(file)
+	require.NoError(t, err)
+	require.Equal(t, "shared", content)
+
+	// A symlink as target is resolved, so the link names the file.
+	require.NoError(t, root.HardLinkTo(NewPathFromPosix("link"), NewPathFromPosix("dir/hard")))
+	require.False(t, root.IsSymlink(NewPathFromPosix("dir/hard")))
+	require.True(t, root.EqualsFS(file, NewPathFromPosix("dir/hard")))
+
+	cases := []TestCase[[2]string, *ErrorKind]{
+		{Name: "missing target", Input: [2]string{"missing", "x"}, Expect: ErrNotExist},
+		{Name: "directory target", Input: [2]string{"dir", "x"}, Expect: ErrNotFile},
+		{Name: "existing link", Input: [2]string{"dir/file.txt", "hard"}, Expect: ErrExist},
+		{Name: "missing parent", Input: [2]string{"dir/file.txt", "missing/x"}, Expect: ErrParentNotExist},
+		{Name: "target outside", Input: [2]string{"../file.txt", "x"}, Expect: ErrOutsideRoot},
+		{Name: "link outside", Input: [2]string{"dir/file.txt", "../x"}, Expect: ErrOutsideRoot},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input [2]string, expect *ErrorKind) {
+		t.Helper()
+
+		err := root.CreateHardLink(NewPathFromPosix(input[0]), NewPathFromPosix(input[1]))
+		require.ErrorIs(t, err, expect)
+	})
+}
+
+func TestRoot_SymlinkTo(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[string, string]{
+		{Name: "same directory", Input: "dir/link", Expect: "file.txt"},
+		{Name: "base directory", Input: "link", Expect: "dir/file.txt"},
+		{Name: "other directory", Input: "other/link", Expect: "../dir/file.txt"},
+	}
+
+	runForResults(t, cases, func(t *testing.T, input string, expect string) {
+		t.Helper()
+
+		root, dir := setupRoot(t)
+		writeTempFile(t, dir, "dir/file.txt", "inside")
+		createTempDir(t, dir, "other")
+		link := NewPathFromPosix(input)
+
+		require.NoError(t, root.SymlinkTo(NewPathFromPosix("dir/file.txt"), link))
+
+		target, err := root.ReadSymlinkTarget(link)
+		require.NoError(t, err)
+		require.Equal(t, expect, target.ToPosix())
+
+		content, err := root.ReadFileToString(link)
+		require.NoError(t, err)
+		require.Equal(t, "inside", content)
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		t.Parallel()
+
+		root, dir := setupRoot(t)
+		writeTempFile(t, dir, "file.txt", "inside")
+
+		require.ErrorIs(t, root.SymlinkTo(NewPathFromPosix("missing"), NewPathFromPosix("x")), ErrNotExist)
+		require.ErrorIs(t, root.SymlinkTo(NewPathFromPosix("../x"), NewPathFromPosix("x")), ErrOutsideRoot)
+		require.ErrorIs(t, root.SymlinkTo(NewPathFromPosix("file.txt"), NewPathFromPosix("../x")), ErrOutsideRoot)
+		require.ErrorIs(t, root.SymlinkTo(NewPathFromPosix("file.txt"), NewPathFromPosix("file.txt")), ErrExist)
+	})
+}
+
+func TestRoot_IsOnCaseSensitiveFS(t *testing.T) {
+	t.Parallel()
+
+	root, dir := setupRoot(t)
+	writeTempFile(t, dir, "dir/file.txt", "inside")
+	writeTempFile(t, dir, "123", "no letter")
+
+	// The root reports what the host reports for the same paths.
+	for _, name := range []string{".", "dir", "dir/file.txt", "123"} {
+		want := dir.JoinStrings(name).IsOnCaseSensitiveFS()
+		require.Equal(t, want, root.IsOnCaseSensitiveFS(NewPathFromPosix(name)), name)
+	}
+
+	// The temporary files of names without a letter are removed again.
+	require.Equal(t, []string{"123", "dir", "dir/file.txt"}, readDirEntries(t, dir, dir))
+
+	require.False(t, root.IsOnCaseSensitiveFS(NewPathFromPosix("missing")))
+	require.False(t, root.IsOnCaseSensitiveFS(NewPathFromPosix("..")))
+}
+
+func TestRoot_CopyFromFS(t *testing.T) {
+	t.Parallel()
+
+	source := fstest.MapFS{
+		"file.txt":     {Data: []byte("file"), Mode: 0o644},
+		"tool":         {Data: []byte("tool"), Mode: 0o755},
+		"sub/deep.txt": {Data: []byte("deep")},
+		"link":         {Data: []byte("sub/deep.txt"), Mode: fs.ModeSymlink},
+	}
+
+	root, dir := setupRoot(t)
+	require.NoError(t, root.CopyFromFS(source, NewPathFromPosix("dest")))
+
+	require.Equal(t, []string{"dest", "dest/file.txt", "dest/link", "dest/sub", "dest/sub/deep.txt", "dest/tool"},
+		readDirEntries(t, dir, dir))
+
+	content, err := root.ReadFileToString(NewPathFromPosix("dest/link"))
+	require.NoError(t, err)
+	require.Equal(t, "deep", content)
+	require.True(t, root.IsSymlink(NewPathFromPosix("dest/link")))
+
+	if !runningOnWindows {
+		info, err := root.Stat(NewPathFromPosix("dest/tool"))
+		require.NoError(t, err)
+		require.NotZero(t, info.Mode()&0o100)
+	}
+
+	t.Run("errors", func(t *testing.T) {
+		t.Parallel()
+
+		tree := setupHostileTree(t)
+		escaping := fstest.MapFS{"link": {Data: []byte("../../outside"), Mode: fs.ModeSymlink}}
+
+		require.ErrorIs(t, tree.root.CopyFromFS(escaping, NewPathFromPosix("dest")), ErrOutsideRoot)
+		require.False(t, tree.root.LExists(NewPathFromPosix("dest/link")))
+		require.ErrorIs(t, tree.root.CopyFromFS(source, NewPathFromPosix("dir")), ErrNotEmptyDir)
+		require.ErrorIs(t, tree.root.CopyFromFS(source, NewPathFromPosix("missing/dest")), ErrParentNotExist)
+		require.ErrorIs(t, tree.root.CopyFromFS(source, NewPathFromPosix("../dest")), ErrOutsideRoot)
+		tree.requireOutsideUntouched(t)
+	})
 }
 
 func TestRoot_Files(t *testing.T) {

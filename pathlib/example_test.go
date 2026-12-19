@@ -61,6 +61,60 @@ func ExampleCreateTempFile() {
 	// true
 }
 
+// A deferred DisposeFunc removes a temporary file when the function returns,
+// also on an early return. A file that is kept is moved away first, and the
+// DisposeFunc then finds nothing to remove. Writing the temporary file in the
+// directory of its final name keeps a half-written file away from that name.
+func ExampleDisposeFunc() {
+	dir, disposeDir, err := pathlib.CreateTempDir()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = disposeDir() }()
+
+	draft, dispose, err := pathlib.CreateTempFileWithOptions(pathlib.TempPathOptions{
+		BaseDir: dir,
+		Prefix:  "report-*.tmp",
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() {
+		err := dispose()
+		if err != nil {
+			fmt.Println(err)
+		}
+	}()
+
+	_, err = pathlib.WriteString(draft, "complete")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	report := dir.JoinStrings("report.txt")
+	err = pathlib.Move(draft, report)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	content, err := pathlib.ReadFileToString(report)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(content)
+	fmt.Println(draft.LExists())
+
+	// Output:
+	// complete
+	// false
+}
+
 // TempPathOptions place a temporary directory in a base directory and start
 // its name with a prefix.
 func ExampleCreateTempDirWithOptions() {

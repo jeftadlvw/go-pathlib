@@ -30,40 +30,7 @@ func (p *Path) EqualsFS(other *Path) bool {
 // A missing path, a path that cannot be checked, and a failed creation of the
 // temporary file all return false.
 func (p *Path) IsOnCaseSensitiveFS() bool {
-	if !p.Exists() {
-		return false
-	}
-
-	pathBase := p.Base()
-
-	firstLetterIndex := findFirstLetterIndex(pathBase)
-	if firstLetterIndex != -1 {
-		modifiedPathBase := switchCaseAtIndex(pathBase, firstLetterIndex)
-
-		// Both casings pointing to one file means the filesystem ignores
-		// casing.
-		return !p.EqualsFS(p.Parent().JoinStrings(modifiedPathBase))
-	}
-
-	testDir := p.Parent()
-	if p.IsDir() {
-		testDir = p
-	}
-
-	// The pattern puts a letter at the start of the unique name.
-	tempFile, err := os.CreateTemp(testDir.String(), "a-*")
-	if err != nil {
-		return false
-	}
-
-	tempFilePathStr := tempFile.Name()
-	_ = tempFile.Close()
-	defer func() { _ = hostFS{}.remove(NewPath(tempFilePathStr)) }()
-
-	tempFilePath := NewPath(tempFilePathStr)
-
-	modifiedTempFilePathBase := switchCaseAtIndex(tempFilePath.Base(), 0)
-	return !tempFilePath.EqualsFS(tempFilePath.Parent().JoinStrings(modifiedTempFilePathBase))
+	return isOnCaseSensitiveFS(hostFS{}, p)
 }
 
 // equalsFS reports whether p and other point to the same file in fsys, as
@@ -85,6 +52,40 @@ func equalsFS(fsys fileSystem, p, other *Path) bool {
 	}
 
 	return os.SameFile(stat1, stat2)
+}
+
+// isOnCaseSensitiveFS reports whether the filesystem at p in fsys is
+// case-sensitive, as [Path.IsOnCaseSensitiveFS] does.
+func isOnCaseSensitiveFS(fsys fileSystem, p *Path) bool {
+	if !exists(fsys, p) {
+		return false
+	}
+
+	pathBase := p.Base()
+
+	firstLetterIndex := findFirstLetterIndex(pathBase)
+	if firstLetterIndex != -1 {
+		modifiedPathBase := switchCaseAtIndex(pathBase, firstLetterIndex)
+
+		// Both casings pointing to one file means the filesystem ignores
+		// casing.
+		return !equalsFS(fsys, p, p.Parent().JoinStrings(modifiedPathBase))
+	}
+
+	testDir := p.Parent()
+	if isDir(fsys, p) {
+		testDir = p
+	}
+
+	// The pattern puts a letter at the start of the unique name.
+	tempFilePath, err := createTemp(fsys, testDir, "a-*", false)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = fsys.remove(tempFilePath) }()
+
+	modifiedTempFilePathBase := switchCaseAtIndex(tempFilePath.Base(), 0)
+	return !equalsFS(fsys, tempFilePath, tempFilePath.Parent().JoinStrings(modifiedTempFilePathBase))
 }
 
 // findFirstLetterIndex returns the byte index of the first letter of s, of any

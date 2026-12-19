@@ -37,7 +37,10 @@ func CreateTempFile() (*Path, DisposeFunc, error) {
 }
 
 // CreateTempFileWithOptions creates an empty file with a unique name in the
-// directory and with the prefix of options. It wraps [os.CreateTemp].
+// directory and with the prefix of options, as [os.CreateTemp] does. The name
+// is the prefix with a random number in place of its last "*", or after the
+// prefix if it has none. The file is created with mode 0o600, before the
+// umask.
 //
 // The caller calls the returned [DisposeFunc] to remove the file. It is never
 // nil, and a no-op if an error is returned.
@@ -45,27 +48,25 @@ func CreateTempFile() (*Path, DisposeFunc, error) {
 // A missing TempPathOptions.BaseDir returns [ErrNotExist], and one that is no
 // directory returns [ErrNotDir]. Denied access returns [ErrPermissionDenied],
 // and any other failed creation returns [ErrCreate], both with the base
-// directory as their path.
+// directory as their path. This includes a prefix with a path separator.
 func CreateTempFileWithOptions(options TempPathOptions) (*Path, DisposeFunc, error) {
-	tempBaseDir, prefix, err := options.toUsableValues()
+	baseDir, err := options.baseDir()
 	if err != nil {
 		return nil, voidDispose, err
 	}
 
-	file, err := os.CreateTemp(tempBaseDir, prefix)
+	path, err := createTemp(hostFS{}, baseDir, options.Prefix, false)
 	if err != nil {
-		return nil, voidDispose, osErr(ErrCreate, err, *tempDirOrDefault(tempBaseDir))
+		return nil, voidDispose, osErr(ErrCreate, err, *baseDir)
 	}
-
-	_ = file.Close()
-	pathName := file.Name()
 
 	// The DisposeFunc uses its own Path, independent of the returned one.
+	disposed := path.Copy()
 	dispose := func() error {
-		return RemoveWithOptions(NewPath(pathName), RemoveOptions{MissingOk: true})
+		return RemoveWithOptions(disposed, RemoveOptions{MissingOk: true})
 	}
 
-	return NewPath(pathName), dispose, nil
+	return path, dispose, nil
 }
 
 // CreateTempDir creates an empty directory in the temporary directory of the
@@ -78,7 +79,9 @@ func CreateTempDir() (*Path, DisposeFunc, error) {
 }
 
 // CreateTempDirWithOptions creates an empty directory with a unique name in
-// the directory and with the prefix of options. It wraps [os.MkdirTemp].
+// the directory and with the prefix of options, as [os.MkdirTemp] does. The
+// name is built as for [CreateTempFileWithOptions]. The directory is created
+// with mode 0o700, before the umask.
 //
 // The caller calls the returned [DisposeFunc] to remove the directory with its
 // whole tree. It is never nil, and a no-op if an error is returned.
@@ -86,24 +89,25 @@ func CreateTempDir() (*Path, DisposeFunc, error) {
 // A missing TempPathOptions.BaseDir returns [ErrNotExist], and one that is no
 // directory returns [ErrNotDir]. Denied access returns [ErrPermissionDenied],
 // and any other failed creation returns [ErrCreate], both with the base
-// directory as their path.
+// directory as their path. This includes a prefix with a path separator.
 func CreateTempDirWithOptions(options TempPathOptions) (*Path, DisposeFunc, error) {
-	tempBaseDir, prefix, err := options.toUsableValues()
+	baseDir, err := options.baseDir()
 	if err != nil {
 		return nil, voidDispose, err
 	}
 
-	dirName, err := os.MkdirTemp(tempBaseDir, prefix)
+	path, err := createTemp(hostFS{}, baseDir, options.Prefix, true)
 	if err != nil {
-		return nil, voidDispose, osErr(ErrCreate, err, *tempDirOrDefault(tempBaseDir))
+		return nil, voidDispose, osErr(ErrCreate, err, *baseDir)
 	}
 
 	// The DisposeFunc uses its own Path, independent of the returned one.
+	disposed := path.Copy()
 	dispose := func() error {
-		return RemoveAll(NewPath(dirName))
+		return RemoveAll(disposed)
 	}
 
-	return NewPath(dirName), dispose, nil
+	return path, dispose, nil
 }
 
 // TempBaseDir returns the temporary directory of the operating system. It
@@ -112,36 +116,23 @@ func TempBaseDir() *Path {
 	return NewPath(os.TempDir())
 }
 
-// toUsableValues returns the base directory and the prefix of the options as
-// the os package takes them. The base directory is "" for the temporary
-// directory of the operating system. A BaseDir that is no existing directory
+// baseDir returns the directory a temporary path is created in, which is
+// [TempBaseDir] when BaseDir is nil. A BaseDir that is no existing directory
 // returns the error of [requireDir].
-func (t TempPathOptions) toUsableValues() (string, string, error) {
-	tempBaseDir := ""
-
-	if t.BaseDir != nil {
-		err := requireDir(hostFS{}, t.BaseDir)
-		if err != nil {
-			return "", "", err
-		}
-
-		tempBaseDir = t.BaseDir.String()
+func (t TempPathOptions) baseDir() (*Path, error) {
+	if t.BaseDir == nil {
+		return TempBaseDir(), nil
 	}
 
-	return tempBaseDir, t.Prefix, nil
+	err := requireDir(hostFS{}, t.BaseDir)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.BaseDir, nil
 }
 
 // voidDispose is the DisposeFunc returned when no temporary path was created.
 func voidDispose() error {
 	return nil
-}
-
-// tempDirOrDefault returns the directory a temporary path is created in, which
-// is the temporary directory of the operating system when baseDir is empty.
-func tempDirOrDefault(baseDir string) *Path {
-	if baseDir == "" {
-		return TempBaseDir()
-	}
-
-	return NewPath(baseDir)
 }

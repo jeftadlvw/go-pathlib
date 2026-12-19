@@ -287,3 +287,58 @@ func TestDisposeFunc_IsIndependentOfReturnedPath(t *testing.T) {
 	requireLExists(t, false, original)
 	require.True(t, keep.IsFile(), "the file the returned Path now points to is kept")
 }
+
+func TestTempPatternParts(t *testing.T) {
+	t.Parallel()
+
+	cases := []TestCase[string, [2]string]{
+		{Name: "empty", Input: "", Expect: [2]string{"", ""}},
+		{Name: "no star", Input: "pre-", Expect: [2]string{"pre-", ""}},
+		{Name: "star", Input: "pre-*.txt", Expect: [2]string{"pre-", ".txt"}},
+		{Name: "last star", Input: "a*b*c", Expect: [2]string{"a*b", "c"}},
+		{Name: "separator", Input: "a/b", Error: true},
+	}
+
+	runForResultsE(t, cases, func(t *testing.T, input string, expect [2]string, expectError bool) {
+		t.Helper()
+
+		prefix, suffix, err := tempPatternParts(input)
+		if expectError {
+			require.ErrorIs(t, err, errTempPatternSeparator)
+			return
+		}
+
+		require.NoError(t, err)
+		require.Equal(t, expect[0], prefix)
+		require.Equal(t, expect[1], suffix)
+	})
+}
+
+func TestCreateTemp_Pattern(t *testing.T) {
+	t.Parallel()
+
+	for name, create := range map[string]func(TempPathOptions) (*Path, DisposeFunc, error){
+		"CreateTempFileWithOptions": CreateTempFileWithOptions,
+		"CreateTempDirWithOptions":  CreateTempDirWithOptions,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			base := NewPath(t.TempDir())
+
+			p, dispose, err := create(TempPathOptions{BaseDir: base, Prefix: "pre-*.txt"})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, dispose()) }()
+
+			number := strings.TrimSuffix(strings.TrimPrefix(p.Base(), "pre-"), ".txt")
+			require.NotEmpty(t, number, p.Base())
+			require.NotContains(t, number, "*")
+
+			failed, failedDispose, err := create(TempPathOptions{BaseDir: base, Prefix: "a/b"})
+			require.ErrorIs(t, err, ErrCreate)
+			require.ErrorIs(t, err, errTempPatternSeparator)
+			require.Nil(t, failed)
+			require.NoError(t, failedDispose())
+		})
+	}
+}

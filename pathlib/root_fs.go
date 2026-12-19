@@ -1,10 +1,12 @@
 // root_fs.go holds the filesystem operations of Root. They inspect, create,
-// and remove entries, set modes and times, copy, move, walk, and glob.
+// and remove entries and links, set modes and times, copy, move, walk, and
+// glob.
 
 package pathlib
 
 import (
 	"context"
+	"io/fs"
 	"iter"
 	"time"
 )
@@ -86,7 +88,8 @@ func (r *Root) IsSocket(name *Path) bool {
 
 // ReadSymlinkTarget returns the target of the symbolic link name below the
 // root, as [Path.ReadSymlinkTarget] does. It wraps [os.Root.Readlink]. The
-// target is returned as it is, also one that leads outside the root.
+// target is returned unchanged, also if it leads outside the root. [Root.Rel]
+// converts an absolute target inside the directory to a name below the root.
 //
 // A name outside the root returns [ErrOutsideRoot], and the errors of
 // Path.ReadSymlinkTarget apply.
@@ -94,10 +97,36 @@ func (r *Root) ReadSymlinkTarget(name *Path) (*Path, error) {
 	return readSymlinkTarget(r.fsys, name)
 }
 
+// Resolve returns name with all symlinks resolved, as [Path.Resolve] does. The
+// result is a name relative to the root without symlinks, and "." is the
+// directory of the root. The symlinks are read through the root. The result can
+// be outdated when it is used.
+//
+// A missing name returns [ErrNotExist]. A name outside the root returns
+// [ErrOutsideRoot], and so does a symlink whose target is absolute,
+// Windows-anchored, or above the root. This includes an absolute target inside
+// the directory, because os.Root follows no absolute symlink. More symlinks
+// than Linux follows return [ErrResolve]. A name that cannot be checked returns
+// [ErrStat], [ErrReadSymlink], or [ErrPermissionDenied], and a closed root
+// returns [ErrRootClosed].
+func (r *Root) Resolve(name *Path) (*Path, error) {
+	return resolve(r.fsys, name)
+}
+
 // EqualsFS reports whether name and other point to the same file below the
 // root, as [Path.EqualsFS] does.
 func (r *Root) EqualsFS(name, other *Path) bool {
 	return equalsFS(r.fsys, name, other)
+}
+
+// IsOnCaseSensitiveFS reports whether the filesystem at name below the root is
+// case-sensitive, as [Path.IsOnCaseSensitiveFS] does. If the base name of name
+// has no letter, it creates and removes a temporary file in the same directory.
+//
+// A name outside the root, a missing name, a name that cannot be checked, a
+// failed creation of the temporary file, and a closed root report false.
+func (r *Root) IsOnCaseSensitiveFS(name *Path) bool {
+	return isOnCaseSensitiveFS(r.fsys, name)
 }
 
 // CreateFile creates an empty file name below the root, as [CreateFile] does.
@@ -134,12 +163,64 @@ func (r *Root) MkDirWithOptions(name *Path, options DirOptions) (bool, error) {
 // CreateSymlink creates a symbolic link symlinkName below the root that points
 // to symlinkTarget, as [CreateSymlink] does. It wraps [os.Root.Symlink].
 //
-// symlinkTarget is relative to the directory of symlinkName and must stay
-// inside the root. An absolute or Windows-anchored target, or one that leads
-// above the root, returns [ErrOutsideRoot], and so does a symlinkName outside
-// the root. The errors of CreateSymlink apply.
+// A relative symlinkTarget is relative to the directory of symlinkName and must
+// stay inside the root. os.Root follows no absolute symlink, so an absolute
+// symlinkTarget inside the directory of the root is stored as a path relative
+// to the directory of symlinkName. It is compared lexically with [Root.Path],
+// made absolute with the working directory.
+//
+// A Windows-anchored target, an absolute target outside the directory, and a
+// relative target that leads above the root return [ErrOutsideRoot], and so
+// does a symlinkName outside the root. The errors of CreateSymlink apply.
 func (r *Root) CreateSymlink(symlinkTarget, symlinkName *Path) error {
 	return createSymlink(r.fsys, symlinkTarget, symlinkName)
+}
+
+// SymlinkTo creates a symbolic link linkName below the root that points to name
+// below the root, as [Path.SymlinkTo] does. The symlink stores the path from
+// the directory of linkName to name.
+//
+// A missing name returns [ErrNotExist]. The errors of [Root.CreateSymlink]
+// apply.
+func (r *Root) SymlinkTo(name, linkName *Path) error {
+	scopedName, err := r.fsys.boundary.Join(name)
+	if err != nil {
+		return err
+	}
+
+	scopedLink, err := r.fsys.boundary.Join(linkName)
+	if err != nil {
+		return err
+	}
+
+	if !exists(r.fsys, scopedName) {
+		return wrapErr(ErrNotExist, fs.ErrNotExist, *name)
+	}
+
+	target, err := r.fsys.relativePath(scopedLink.Parent(), scopedName)
+	if err != nil {
+		return err
+	}
+
+	return createSymlink(r.fsys, target, scopedLink)
+}
+
+// CreateHardLink creates a hard link linkName below the root to the file target
+// below the root, as [CreateHardLink] does. It wraps [os.Root.Link]. If target
+// is a symlink, it is resolved through the root, as [Root.Resolve] does, and
+// linkName links the file it points to.
+//
+// A name outside the root, and a symlink target that leads outside it, return
+// [ErrOutsideRoot]. The errors of CreateHardLink and Root.Resolve apply.
+func (r *Root) CreateHardLink(target, linkName *Path) error {
+	return createHardLink(r.fsys, target, linkName)
+}
+
+// HardLinkTo creates a hard link linkName below the root to the file name below
+// the root, as [Root.CreateHardLink] does. The errors of Root.CreateHardLink
+// apply.
+func (r *Root) HardLinkTo(name, linkName *Path) error {
+	return r.CreateHardLink(name, linkName)
 }
 
 // Remove removes the file or empty directory name below the root, as [Remove]
@@ -149,7 +230,7 @@ func (r *Root) Remove(name *Path) error {
 	return removeWithOptions(r.fsys, name, DefaultRemoveOptions())
 }
 
-// RemoveAll removes the entry name below the root with its whole tree, as
+// RemoveAll removes the entry name below the root and everything below it, as
 // [RemoveAll] does. It wraps [os.Root.RemoveAll]. A name outside the root
 // returns [ErrOutsideRoot], and the errors of RemoveAll apply.
 func (r *Root) RemoveAll(name *Path) error {
@@ -177,15 +258,27 @@ func (r *Root) SetTimes(name *Path, accessTime, modTime time.Time) error {
 	return setTimes(r.fsys, name, accessTime, modTime)
 }
 
-// Copy copies the entry source below the root to destination below the root,
-// as [Copy] does. A relative symlink target is rebased against the root, and a
-// symlink whose target leads outside the root returns [ErrOutsideRoot].
-// Created entries lose the special bits of their mode.
+// Copy copies the entry source below the root to destination below the root, as
+// [Copy] does. A relative symlink target is rebased, so the copy points to the
+// same entry. A symlink target outside the root returns [ErrOutsideRoot]. An
+// absolute target inside the directory is stored as a relative one, as
+// [Root.CreateSymlink] stores it. Created entries lose the special bits of
+// their mode.
 //
-// A name outside the root returns ErrOutsideRoot, and the errors of Copy
-// apply.
+// A name outside the root returns ErrOutsideRoot, and the errors of Copy apply.
 func (r *Root) Copy(source, destination *Path) error {
 	return copyEntry(r.fsys, source, destination)
+}
+
+// CopyFromFS copies the file system fsys into the directory destination below
+// the root, as [CopyFromFS] does. Created entries lose the special bits of
+// their mode. A symlink in fsys with a target outside the root returns
+// [ErrOutsideRoot], as [Root.CreateSymlink] does, and the copy stops there.
+//
+// A name outside the root returns ErrOutsideRoot, and the errors of CopyFromFS
+// apply.
+func (r *Root) CopyFromFS(fsys fs.FS, destination *Path) error {
+	return copyFromFS(r.fsys, fsys, destination)
 }
 
 // Move moves the entry source below the root to destination below the root,
@@ -196,143 +289,141 @@ func (r *Root) Move(source, destination *Path) error {
 	return move(r.fsys, source, destination)
 }
 
-// Rename moves the entry source below the root to name in the same directory,
+// Rename renames the entry source below the root to name in the same directory,
 // as [Rename] does. The errors of [Root.Move] apply.
 func (r *Root) Rename(source *Path, name string) error {
 	return move(r.fsys, source, source.Parent().JoinStrings(name))
 }
 
-// Walk calls walkFunc for every entry of the directory dir below the root, as
-// [Path.Walk] does. walkFunc receives the names of the entries below the root.
-// A name outside the root returns [ErrOutsideRoot], and the errors of
-// Path.Walk apply.
+// Walk calls walkFunc for every entry of dir, a directory below the root, as
+// [Path.Walk] does. walkFunc receives names relative to the root. A name
+// outside the root returns [ErrOutsideRoot], and the errors of Path.Walk apply.
 func (r *Root) Walk(dir *Path, walkFunc WalkFunc) error {
 	return walk(context.Background(), r.fsys, dir, walkFunc)
 }
 
-// WalkContext calls walkFunc for every entry of the directory dir below the
+// WalkContext calls walkFunc for every entry of dir, a directory below the
 // root, as [Path.WalkContext] does. The errors of [Root.Walk] apply.
 func (r *Root) WalkContext(ctx context.Context, dir *Path, walkFunc WalkFunc) error {
 	return walk(ctx, r.fsys, dir, walkFunc)
 }
 
-// WalkSeq returns an iterator over the entries of the directory dir below the
+// WalkSeq returns an iterator over the entries of dir, a directory below the
 // root, as [Path.WalkSeq] does. The errors of [Root.Walk] apply.
 func (r *Root) WalkSeq(dir *Path) iter.Seq2[*Path, error] {
 	return walkSeq(context.Background(), r.fsys, dir)
 }
 
-// WalkSeqContext returns an iterator over the entries of the directory dir
-// below the root, as [Path.WalkSeqContext] does. The errors of [Root.Walk]
-// apply.
+// WalkSeqContext returns an iterator over the entries of dir, a directory below
+// the root, as [Path.WalkSeqContext] does. The errors of [Root.Walk] apply.
 func (r *Root) WalkSeqContext(ctx context.Context, dir *Path) iter.Seq2[*Path, error] {
 	return walkSeq(ctx, r.fsys, dir)
 }
 
-// WalkR calls walkFunc for every entry below the directory dir below the root,
-// recursively, as [Path.WalkR] does. walkFunc receives the names of the
-// entries below the root. A name outside the root returns [ErrOutsideRoot],
-// and the errors of Path.WalkR apply.
+// WalkR calls walkFunc for every entry below dir, a directory below the root,
+// recursively, as [Path.WalkR] does. walkFunc receives names relative to the
+// root. A name outside the root returns [ErrOutsideRoot], and the errors of
+// Path.WalkR apply.
 func (r *Root) WalkR(dir *Path, walkFunc WalkRFunc) error {
 	return r.WalkRContext(context.Background(), dir, walkFunc)
 }
 
-// WalkRContext calls walkFunc for every entry below the directory dir below
-// the root, as [Path.WalkRContext] does. The errors of [Root.WalkR] apply.
+// WalkRContext calls walkFunc for every entry below dir, a directory below the
+// root, recursively, as [Path.WalkRContext] does. The errors of [Root.WalkR]
+// apply.
 func (r *Root) WalkRContext(ctx context.Context, dir *Path, walkFunc WalkRFunc) error {
 	return walkRContext(ctx, r.fsys, dir, walkRFuncAdapter(walkFunc))
 }
 
-// Glob returns the entries below the directory dir below the root that match
-// pattern, as [Path.Glob] does. The entries are names below the root. The
-// errors of [Root.GlobWithOptions] apply.
+// Glob returns the entries below dir that match pattern, as [Path.Glob] does.
+// dir and the entries are names relative to the root. The errors of
+// [Root.GlobWithOptions] apply.
 func (r *Root) Glob(dir *Path, pattern string) ([]*Path, error) {
 	return r.GlobWithOptionsContext(context.Background(), dir, pattern, DefaultGlobOptions())
 }
 
-// GlobContext returns the entries below the directory dir below the root that
-// match pattern, as [Path.GlobContext] does. The errors of
-// [Root.GlobWithOptions] apply.
+// GlobContext returns the entries below dir that match pattern, as
+// [Path.GlobContext] does. dir and the entries are names relative to the root.
+// The errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobContext(ctx context.Context, dir *Path, pattern string) ([]*Path, error) {
 	return r.GlobWithOptionsContext(ctx, dir, pattern, DefaultGlobOptions())
 }
 
-// GlobWithOptions returns the entries below the directory dir below the root
-// that match pattern, as [Path.GlobWithOptions] does. The entries are names
-// below the root, and GlobOptions.FilterFunc receives them as well. A name
-// outside the root returns [ErrOutsideRoot], and the errors of
-// Path.GlobWithOptions apply.
+// GlobWithOptions returns the entries below dir that match pattern, as
+// [Path.GlobWithOptions] does. dir and the entries are names relative to the
+// root, and GlobOptions.FilterFunc receives these names. A name outside the
+// root returns [ErrOutsideRoot], and the errors of Path.GlobWithOptions apply.
 func (r *Root) GlobWithOptions(dir *Path, pattern string, options GlobOptions) ([]*Path, error) {
 	return r.GlobWithOptionsContext(context.Background(), dir, pattern, options)
 }
 
-// GlobWithOptionsContext returns the entries below the directory dir below the
-// root that match pattern, as [Path.GlobWithOptionsContext] does. The errors
-// of [Root.GlobWithOptions] apply.
+// GlobWithOptionsContext returns the entries below dir that match pattern, as
+// [Path.GlobWithOptionsContext] does. dir and the entries are names relative to
+// the root. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobWithOptionsContext(
 	ctx context.Context, dir *Path, pattern string, options GlobOptions,
 ) ([]*Path, error) {
 	return collectPaths(globSeq(ctx, r.fsys, dir, pattern, options))
 }
 
-// GlobSeq returns an iterator over the entries below the directory dir below
-// the root that match pattern, as [Path.GlobSeq] does. The errors of
-// [Root.GlobWithOptions] apply.
+// GlobSeq returns an iterator over the entries below dir that match pattern, as
+// [Path.GlobSeq] does. dir and the entries are names relative to the root. The
+// errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobSeq(dir *Path, pattern string) iter.Seq2[*Path, error] {
 	return globSeq(context.Background(), r.fsys, dir, pattern, DefaultGlobOptions())
 }
 
-// GlobSeqContext returns an iterator over the entries below the directory dir
-// below the root that match pattern, as [Path.GlobSeqContext] does. The errors
-// of [Root.GlobWithOptions] apply.
+// GlobSeqContext returns an iterator over the entries below dir that match
+// pattern, as [Path.GlobSeqContext] does. dir and the entries are names
+// relative to the root. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobSeqContext(ctx context.Context, dir *Path, pattern string) iter.Seq2[*Path, error] {
 	return globSeq(ctx, r.fsys, dir, pattern, DefaultGlobOptions())
 }
 
-// GlobSeqWithOptions returns an iterator over the entries below the directory
-// dir below the root that match pattern, as [Path.GlobSeqWithOptions] does.
-// The errors of [Root.GlobWithOptions] apply.
+// GlobSeqWithOptions returns an iterator over the entries below dir that match
+// pattern, as [Path.GlobSeqWithOptions] does. dir and the entries are names
+// relative to the root. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobSeqWithOptions(dir *Path, pattern string, options GlobOptions) iter.Seq2[*Path, error] {
 	return globSeq(context.Background(), r.fsys, dir, pattern, options)
 }
 
-// GlobSeqWithOptionsContext returns an iterator over the entries below the
-// directory dir below the root that match pattern, as
-// [Path.GlobSeqWithOptionsContext] does. The errors of [Root.GlobWithOptions]
-// apply.
+// GlobSeqWithOptionsContext returns an iterator over the entries below dir that
+// match pattern, as [Path.GlobSeqWithOptionsContext] does. dir and the entries
+// are names relative to the root. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) GlobSeqWithOptionsContext(
 	ctx context.Context, dir *Path, pattern string, options GlobOptions,
 ) iter.Seq2[*Path, error] {
 	return globSeq(ctx, r.fsys, dir, pattern, options)
 }
 
-// HasGlobMatchE reports whether an entry below the directory dir below the
-// root matches pattern, as [Path.HasGlobMatchE] does. The errors of
-// [Root.GlobWithOptions] apply.
+// HasGlobMatchE reports whether an entry below dir matches pattern, as
+// [Path.HasGlobMatchE] does. dir and the entries are names relative to the
+// root. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) HasGlobMatchE(dir *Path, pattern string) (bool, error) {
 	return hasGlobMatchE(r.fsys, dir, pattern)
 }
 
-// HasGlobMatch reports whether an entry below the directory dir below the root
-// matches pattern, as [Path.HasGlobMatch] does. It returns false on an error.
+// HasGlobMatch reports whether an entry below dir matches pattern, as
+// [Path.HasGlobMatch] does. dir is a name relative to the root. It returns
+// false on an error.
 func (r *Root) HasGlobMatch(dir *Path, pattern string) bool {
 	return hasGlobMatch(r.fsys, dir, pattern)
 }
 
-// List returns the entries of the directory dir below the root, as [Path.List]
-// does. The entries are names below the root. The errors of
+// List returns the entries of dir, a directory below the root, as [Path.List]
+// does. The entries are names relative to the root. The errors of
 // [Root.GlobWithOptions] apply.
 func (r *Root) List(dir *Path, options ListOptions) ([]*Path, error) {
 	return list(r.fsys, dir, options)
 }
 
-// ListFiles returns the files of the directory dir below the root, as
+// ListFiles returns the files of dir, a directory below the root, as
 // [Path.ListFiles] does. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) ListFiles(dir *Path, recursive bool) ([]*Path, error) {
 	return list(r.fsys, dir, filteredListOptions(GlobOptionFilterFiles, recursive))
 }
 
-// ListDirs returns the directories of the directory dir below the root, as
+// ListDirs returns the directories of dir, a directory below the root, as
 // [Path.ListDirs] does. The errors of [Root.GlobWithOptions] apply.
 func (r *Root) ListDirs(dir *Path, recursive bool) ([]*Path, error) {
 	return list(r.fsys, dir, filteredListOptions(GlobOptionFilterDirectories, recursive))

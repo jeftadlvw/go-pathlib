@@ -144,7 +144,9 @@ linters:
         # Operations reach the operating system through a fileSystem, so a
         # Root keeps every call inside its directory. hostFS in fs_system.go
         # makes these calls for the paths of the host.
-        - pattern: ^os\.(Chmod|Chown|Chtimes|Create|Lchown|Link|Lstat|Mkdir|MkdirAll|Open|OpenFile|ReadDir|ReadFile|Readlink|Remove|RemoveAll|Rename|Stat|Symlink|Truncate|WriteFile)$
+        - pattern: ^os\.(Chmod|Chown|Chtimes|CopyFS|Create|CreateTemp|Lchown|Link|Lstat|Mkdir|MkdirAll|MkdirTemp|Open|OpenFile|ReadDir|ReadFile|Readlink|Remove|RemoveAll|Rename|Stat|Symlink|Truncate|WriteFile)$
+          msg: call the operating system through a fileSystem
+        - pattern: ^filepath\.(EvalSymlinks|Glob|Walk|WalkDir)$
           msg: call the operating system through a fileSystem
 
     # https://golangci-lint.run/docs/linters/configuration/#gomoddirectives

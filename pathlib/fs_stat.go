@@ -6,7 +6,6 @@ package pathlib
 import (
 	"errors"
 	"io/fs"
-	"path/filepath"
 	"syscall"
 )
 
@@ -52,16 +51,7 @@ func (p *Path) LExists() bool {
 // [ErrPermissionDenied]. Any other failed resolution returns [ErrResolve]. The
 // errors of Path.MakeAbsolute apply.
 func (p *Path) Resolve() (*Path, error) {
-	if !p.Exists() {
-		return nil, wrapErr(ErrNotExist, fs.ErrNotExist, *p)
-	}
-
-	ep, err := filepath.EvalSymlinks(p.String())
-	if err != nil {
-		return nil, osErr(ErrResolve, err, *p)
-	}
-
-	return NewPath(ep).MakeAbsolute()
+	return resolve(hostFS{}, p)
 }
 
 // Stat returns the [FileInfo] of this Path. It wraps [os.Stat] and follows
@@ -142,6 +132,28 @@ func isEmptyDir(fsys fileSystem, p *Path) bool {
 func exists(fsys fileSystem, p *Path) bool {
 	_, err := fsys.stat(p)
 	return err == nil
+}
+
+// resolve returns p with all symlinks resolved in fsys, as [Path.Resolve] does.
+// An error of the library from fsys, such as ErrOutsideRoot from a Root, is
+// returned unchanged. Any other failure returns [ErrNotExist] if p does not
+// exist, and the error of osErr for [ErrResolve] if it does.
+func resolve(fsys fileSystem, p *Path) (*Path, error) {
+	resolved, err := fsys.evalSymlinks(p)
+	if err == nil {
+		return resolved, nil
+	}
+	if errors.Is(err, ErrPathlib) {
+		return nil, err
+	}
+
+	// A missing, unreadable, or broken path fails the resolution, and it
+	// does not exist.
+	if !exists(fsys, p) {
+		return nil, wrapErr(ErrNotExist, fs.ErrNotExist, *p)
+	}
+
+	return nil, osErr(ErrResolve, err, *p)
 }
 
 // stat returns the [FileInfo] of p in fsys, following symbolic links, as

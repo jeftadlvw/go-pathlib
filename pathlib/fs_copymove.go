@@ -8,7 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 )
+
+// copyFromFSFileMode is the mode of a file copyFromFS creates, before the
+// execute bits of the source are added, as in os.CopyFS.
+const copyFromFSFileMode FileMode = 0o666
 
 // Copy copies the entry at source to destination. A directory is copied with
 // its whole tree, and every other entry as it is. A symlink is copied as a
@@ -66,8 +71,8 @@ func Rename(source *Path, name string) error {
 	return move(hostFS{}, source, source.Parent().JoinStrings(name))
 }
 
-// CopyFromFS copies the file system fsys into the directory destination. It
-// wraps [os.CopyFS]. fsys can be any [fs.FS], such as an [embed.FS], the
+// CopyFromFS copies the file system fsys into the directory destination, as
+// [os.CopyFS] does. fsys can be any [fs.FS], such as an [embed.FS], the
 // [zip.Reader] of an archive, or the file system of [Path.FS].
 //
 // The parent directory of destination must exist. destination must be missing
@@ -92,21 +97,90 @@ func Rename(source *Path, name string) error {
 // copy returns [ErrNotExist], [ErrExist], or [ErrCopy]. The underlying error
 // of a failed copy names the entry it concerns.
 func CopyFromFS(fsys fs.FS, destination *Path) error {
-	if !destination.Parent().Exists() {
-		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *destination)
-	}
+	return copyFromFS(hostFS{}, fsys, destination)
+}
 
-	err := requireCopyFromFSDestination(hostFS{}, destination)
+// copyFromFS copies the file system source into the directory destination in
+// fsys, as [CopyFromFS] does.
+func copyFromFS(fsys fileSystem, source fs.FS, destination *Path) error {
+	err := requireParent(fsys, destination)
 	if err != nil {
 		return err
 	}
 
-	err = os.CopyFS(destination.String(), fsys)
+	err = requireCopyFromFSDestination(fsys, destination)
+	if err != nil {
+		return err
+	}
+
+	err = fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		return copyFromFSEntry(fsys, source, name, entry, destination)
+	})
 	if err != nil {
 		return osErr(ErrCopy, err, *destination)
 	}
 
 	return nil
+}
+
+// copyFromFSEntry copies the entry name of source to the same name below
+// destination in fsys, as [os.CopyFS] does. It creates a directory with its
+// parents, a symlink with the same target, and a file with mode 0o666 plus the
+// execute bits of the source. Any other type returns [fs.ErrInvalid].
+func copyFromFSEntry(fsys fileSystem, source fs.FS, name string, entry fs.DirEntry, destination *Path) error {
+	localName, err := filepath.Localize(name)
+	if err != nil {
+		return err
+	}
+	path := destination.Join(NewPath(localName))
+
+	// The default case fails every other type, as os.CopyFS fails it.
+	switch entry.Type() { //nolint:exhaustive
+	case fs.ModeDir:
+		return fsys.mkdirAll(path, ModePerm)
+	case fs.ModeSymlink:
+		target, err := fs.ReadLink(source, name)
+		if err != nil {
+			return err
+		}
+		return fsys.symlink(target, path)
+	case 0:
+		return copyFromFSFile(fsys, source, name, path)
+	default:
+		return &fs.PathError{Op: "CopyFS", Path: name, Err: fs.ErrInvalid}
+	}
+}
+
+// copyFromFSFile copies the file name of source to the new file path in fsys,
+// as [os.CopyFS] copies it.
+func copyFromFSFile(fsys fileSystem, source fs.FS, name string, path *Path) error {
+	reader, err := source.Open(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = reader.Close() }()
+
+	info, err := reader.Stat()
+	if err != nil {
+		return err
+	}
+
+	writer, err := fsys.openFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, copyFromFSFileMode|info.Mode()&ModePerm)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(writer, reader)
+	if err != nil {
+		_ = writer.Close()
+		return &fs.PathError{Op: "Copy", Path: path.String(), Err: err}
+	}
+
+	return writer.Close()
 }
 
 // copyEntry copies the entry at source in fsys to destination, as [Copy]
@@ -446,10 +520,10 @@ func requireCopyFileDestinationFree(fsys fileSystem, source, destination *Path) 
 }
 
 // requireCopyFromFSDestination returns an error unless destination in fsys is
-// missing or an empty directory, which [CopyFromFS] can copy into. A symlink to a
-// directory is followed, as [os.CopyFS] follows it. An existing non-directory
-// returns [ErrNotDir], a directory with entries returns [ErrNotEmptyDir], and
-// any other entry, such as a broken symlink, returns [ErrExist].
+// missing or an empty directory. A symlink to a directory is followed, as
+// [os.CopyFS] follows it. An existing non-directory returns [ErrNotDir], a
+// directory with entries returns [ErrNotEmptyDir], and any other entry, such
+// as a broken symlink, returns [ErrExist].
 func requireCopyFromFSDestination(fsys fileSystem, destination *Path) error {
 	found, err := lexists(fsys, destination)
 	if err != nil {
