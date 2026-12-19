@@ -116,7 +116,7 @@ func (p *Path) GlobWithOptions(pattern string, options GlobOptions) ([]*Path, er
 // which returns the entries matched until then and ctx.Err() as the cause of
 // [ErrWalkInterrupted].
 func (p *Path) GlobWithOptionsContext(ctx context.Context, pattern string, options GlobOptions) ([]*Path, error) {
-	return collectPaths(p.GlobSeqWithOptionsContext(ctx, pattern, options))
+	return collectPaths(globSeq(ctx, hostFS{}, p, pattern, options))
 }
 
 // GlobSeq returns an iterator over the entries below this Path that match
@@ -156,41 +156,20 @@ func (p *Path) GlobSeqWithOptions(pattern string, options GlobOptions) iter.Seq2
 func (p *Path) GlobSeqWithOptionsContext(
 	ctx context.Context, pattern string, options GlobOptions,
 ) iter.Seq2[*Path, error] {
-	return func(yield func(*Path, error) bool) {
-		err := validateGlob(p, pattern, options)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-
-		err = p.walkRContext(ctx, globWalkFunc(p, pattern, options, yield))
-		if err != nil {
-			yield(nil, err)
-		}
-	}
+	return globSeq(ctx, hostFS{}, p, pattern, options)
 }
 
 // HasGlobMatchE reports whether an entry below this Path matches pattern. It
 // globs with GlobOptions{Limit: 1}, so the match is case-sensitive, and the
 // errors of [Path.GlobWithOptions] apply.
 func (p *Path) HasGlobMatchE(pattern string) (bool, error) {
-	matches, err := p.GlobWithOptions(pattern, GlobOptions{Limit: 1})
-	if err != nil {
-		return false, err
-	}
-
-	return len(matches) != 0, nil
+	return hasGlobMatchE(hostFS{}, p, pattern)
 }
 
 // HasGlobMatch reports whether an entry below this Path matches pattern, as
 // [Path.HasGlobMatchE] does. It returns false on an error.
 func (p *Path) HasGlobMatch(pattern string) bool {
-	contains, err := p.HasGlobMatchE(pattern)
-	if err != nil {
-		return false
-	}
-
-	return contains
+	return hasGlobMatch(hostFS{}, p, pattern)
 }
 
 // List returns the entries of this directory, sorted by their Posix form. It
@@ -199,12 +178,72 @@ func (p *Path) HasGlobMatch(pattern string) bool {
 //
 // An error returns no entries. The errors of [Path.GlobWithOptions] apply.
 func (p *Path) List(options ListOptions) ([]*Path, error) {
+	return list(hostFS{}, p, options)
+}
+
+// ListFiles returns the files of this directory, sorted by their Posix form,
+// as [Path.List] does. If recursive is set, the files of subdirectories are
+// included.
+func (p *Path) ListFiles(recursive bool) ([]*Path, error) {
+	return list(hostFS{}, p, filteredListOptions(GlobOptionFilterFiles, recursive))
+}
+
+// ListDirs returns the directories of this directory, sorted by their Posix
+// form, as [Path.List] does. If recursive is set, the directories of
+// subdirectories are included.
+func (p *Path) ListDirs(recursive bool) ([]*Path, error) {
+	return list(hostFS{}, p, filteredListOptions(GlobOptionFilterDirectories, recursive))
+}
+
+// globSeq returns an iterator over the entries below p in fsys that match
+// pattern, as [Path.GlobSeqWithOptionsContext] does.
+func globSeq(
+	ctx context.Context, fsys fileSystem, p *Path, pattern string, options GlobOptions,
+) iter.Seq2[*Path, error] {
+	return func(yield func(*Path, error) bool) {
+		err := validateGlob(fsys, p, pattern, options)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+
+		err = walkRContext(ctx, fsys, p, globWalkFunc(fsys, p, pattern, options, yield))
+		if err != nil {
+			yield(nil, err)
+		}
+	}
+}
+
+// hasGlobMatchE reports whether an entry below p in fsys matches pattern, as
+// [Path.HasGlobMatchE] does.
+func hasGlobMatchE(fsys fileSystem, p *Path, pattern string) (bool, error) {
+	matches, err := collectPaths(globSeq(context.Background(), fsys, p, pattern, GlobOptions{Limit: 1}))
+	if err != nil {
+		return false, err
+	}
+
+	return len(matches) != 0, nil
+}
+
+// hasGlobMatch reports whether an entry below p in fsys matches pattern, as
+// [Path.HasGlobMatch] does.
+func hasGlobMatch(fsys fileSystem, p *Path, pattern string) bool {
+	contains, err := hasGlobMatchE(fsys, p, pattern)
+	if err != nil {
+		return false
+	}
+
+	return contains
+}
+
+// list returns the entries of the directory p in fsys, as [Path.List] does.
+func list(fsys fileSystem, p *Path, options ListOptions) ([]*Path, error) {
 	pattern := "*"
 	if options.Recursive {
 		pattern = "**"
 	}
 
-	entries, err := p.GlobWithOptions(pattern, options.GlobOptions)
+	entries, err := collectPaths(globSeq(context.Background(), fsys, p, pattern, options.GlobOptions))
 	if err != nil {
 		return nil, err
 	}
@@ -212,26 +251,14 @@ func (p *Path) List(options ListOptions) ([]*Path, error) {
 	return sortSliceOfPaths(entries), nil
 }
 
-// ListFiles returns the files of this directory, sorted by their Posix form,
-// as [Path.List] does. If recursive is set, the files of subdirectories are
-// included.
-func (p *Path) ListFiles(recursive bool) ([]*Path, error) {
+// filteredListOptions returns [DefaultListOptions] with filter and recursive,
+// the options of [Path.ListFiles] and [Path.ListDirs].
+func filteredListOptions(filter GlobOptionFilterType, recursive bool) ListOptions {
 	options := DefaultListOptions()
-	options.Filter = GlobOptionFilterFiles
+	options.Filter = filter
 	options.Recursive = recursive
 
-	return p.List(options)
-}
-
-// ListDirs returns the directories of this directory, sorted by their Posix
-// form, as [Path.List] does. If recursive is set, the directories of
-// subdirectories are included.
-func (p *Path) ListDirs(recursive bool) ([]*Path, error) {
-	options := DefaultListOptions()
-	options.Filter = GlobOptionFilterDirectories
-	options.Recursive = recursive
-
-	return p.List(options)
+	return options
 }
 
 // patternMaxDepth returns the number of names the paths matched by pattern can
@@ -255,11 +282,11 @@ func sortSliceOfPaths(paths []*Path) []*Path {
 	return paths
 }
 
-// validateGlob checks the arguments of a glob below p. It returns the errors
-// of [requireDir], [ErrEmptyPattern] for an empty pattern, [ErrBadPattern] for
+// validateGlob checks the arguments of a glob below p in fsys. It returns the
+// errors of [requireDir], [ErrEmptyPattern] for an empty pattern, [ErrBadPattern] for
 // a malformed pattern, and [ErrInvalidFilter] for an unknown filter.
-func validateGlob(p *Path, pattern string, options GlobOptions) error {
-	err := requireDir(p)
+func validateGlob(fsys fileSystem, p *Path, pattern string, options GlobOptions) error {
+	err := requireDir(fsys, p)
 	if err != nil {
 		return err
 	}
@@ -280,11 +307,13 @@ func validateGlob(p *Path, pattern string, options GlobOptions) error {
 	return nil
 }
 
-// globWalkFunc returns the walkEntryFunc of a glob below root. It passes every
+// globWalkFunc returns the walkEntryFunc of a glob below root in fsys. It passes every
 // entry that matches pattern to yield, and ends the walk with [SkipAll] when
 // yield returns false or the limit of options is reached. SkipAll ends the walk
 // without an error, so yield is never called again after either.
-func globWalkFunc(root *Path, pattern string, options GlobOptions, yield func(*Path, error) bool) walkEntryFunc {
+func globWalkFunc(
+	fsys fileSystem, root *Path, pattern string, options GlobOptions, yield func(*Path, error) bool,
+) walkEntryFunc {
 	limit := max(0, options.Limit)
 	yielded := 0
 
@@ -301,7 +330,7 @@ func globWalkFunc(root *Path, pattern string, options GlobOptions, yield func(*P
 			return localDirError
 		}
 
-		matched, matchErr := matchGlobEntry(root, entry, dirEntry, pattern, options, maxDepth)
+		matched, matchErr := matchGlobEntry(fsys, root, entry, dirEntry, pattern, options, maxDepth)
 		if !matched {
 			return matchErr
 		}
@@ -319,13 +348,13 @@ func globWalkFunc(root *Path, pattern string, options GlobOptions, yield func(*P
 	}
 }
 
-// matchGlobEntry reports whether entry, found while globbing root, passes the
-// filter of options and matches pattern. It returns [SkipDir] next to the
+// matchGlobEntry reports whether entry, found while globbing root in fsys,
+// passes the filter of options and matches pattern. It returns [SkipDir] next to the
 // result when nothing below entry can match, because entry lies at maxDepth.
 func matchGlobEntry(
-	root, entry *Path, dirEntry fs.DirEntry, pattern string, options GlobOptions, maxDepth int,
+	fsys fileSystem, root, entry *Path, dirEntry fs.DirEntry, pattern string, options GlobOptions, maxDepth int,
 ) (bool, error) {
-	included, err := globIncludes(entry, options)
+	included, err := globIncludes(fsys, entry, options)
 	if err != nil {
 		return false, err
 	}
@@ -353,19 +382,19 @@ func matchGlobEntry(
 	return matched, nil
 }
 
-// globIncludes reports whether entry passes the filter of options, which is
-// GlobOptions.FilterFunc if set, or GlobOptions.Filter otherwise. An unknown
-// filter returns [ErrInvalidFilter].
-func globIncludes(entry *Path, options GlobOptions) (bool, error) {
+// globIncludes reports whether entry in fsys passes the filter of options,
+// which is GlobOptions.FilterFunc if set, or GlobOptions.Filter otherwise. An
+// unknown filter returns [ErrInvalidFilter].
+func globIncludes(fsys fileSystem, entry *Path, options GlobOptions) (bool, error) {
 	if options.FilterFunc != nil {
 		return options.FilterFunc(entry), nil
 	}
 
 	switch options.Filter {
 	case GlobOptionFilterFiles:
-		return entry.IsFile(), nil
+		return isFile(fsys, entry), nil
 	case GlobOptionFilterDirectories:
-		return entry.IsDir(), nil
+		return isDir(fsys, entry), nil
 	case GlobOptionFilterAll:
 		return true, nil
 	default:

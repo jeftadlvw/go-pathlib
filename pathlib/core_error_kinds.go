@@ -50,6 +50,13 @@ var (
 	// *[NameError].
 	ErrInvalidName = defineError(ErrInvalid, "name", "invalid name")
 
+	// ErrOutsideRoot is returned when a name leads outside the base path of
+	// a [Boundary] or the directory of an open root, such as "../a", an
+	// absolute path, or a symlink to a path outside. It is a member of the
+	// ErrInvalid group. The paths are the name and the base path or the
+	// directory, in this order.
+	ErrOutsideRoot = defineError(ErrInvalid, "outside_root", "name leads outside the root")
+
 	// ErrRelImpossible is returned when one path cannot be made relative to
 	// another. Match it with errors.Is to catch every error kind below.
 	ErrRelImpossible = defineError(ErrPathlib, "rel_impossible", "cannot make path relative to the other")

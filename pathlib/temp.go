@@ -120,7 +120,7 @@ func (t TempPathOptions) toUsableValues() (string, string, error) {
 	tempBaseDir := ""
 
 	if t.BaseDir != nil {
-		err := requireDir(t.BaseDir)
+		err := requireDir(hostFS{}, t.BaseDir)
 		if err != nil {
 			return "", "", err
 		}

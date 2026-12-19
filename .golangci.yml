@@ -112,6 +112,16 @@ linters:
       - path: example_test\.go
         linters:
           - forbidigo
+      # Only the library routes its calls to the operating system through a
+      # fileSystem. Tests, tools, and extensions call the os package.
+      - path-except: ^pathlib/[^/]+\.go$
+        linters:
+          - forbidigo
+        text: through a fileSystem
+      - path: (_test\.go|pathlib/fs_system\.go)$
+        linters:
+          - forbidigo
+        text: through a fileSystem
       # The error kind type is named ErrorKind, as the error model of go-errkit
       # defines it, so it does not end in Error
       - linters:
@@ -125,6 +135,17 @@ linters:
           deny:
             - pkg: github.com/stretchr/testify/assert
               desc: use github.com/stretchr/testify/require
+
+    # https://golangci-lint.run/docs/linters/configuration/#forbidigo
+    forbidigo:
+      forbid:
+        # The default of forbidigo.
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+        # Operations reach the operating system through a fileSystem, so a
+        # Root keeps every call inside its directory. hostFS in fs_system.go
+        # makes these calls for the paths of the host.
+        - pattern: ^os\.(Chmod|Chown|Chtimes|Create|Lchown|Link|Lstat|Mkdir|MkdirAll|Open|OpenFile|ReadDir|ReadFile|Readlink|Remove|RemoveAll|Rename|Stat|Symlink|Truncate|WriteFile)$
+          msg: call the operating system through a fileSystem
 
     # https://golangci-lint.run/docs/linters/configuration/#gomoddirectives
     gomoddirectives:

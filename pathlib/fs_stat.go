@@ -6,7 +6,6 @@ package pathlib
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"syscall"
 )
@@ -15,21 +14,19 @@ import (
 // regular file or a device. A symlink is judged by its target, and
 // [Path.IsSymlink] reports the symlink itself.
 func (p *Path) IsFile() bool {
-	info, err := p.Stat()
-	return err == nil && !info.IsDir()
+	return isFile(hostFS{}, p)
 }
 
 // IsDir reports whether this Path is an existing directory. A symlink is
 // judged by its target, and [Path.IsSymlink] reports the symlink itself.
 func (p *Path) IsDir() bool {
-	info, err := p.Stat()
-	return err == nil && info.IsDir()
+	return isDir(hostFS{}, p)
 }
 
 // IsEmptyDir reports whether this Path is an existing directory without
 // entries. A symlink is judged by its target.
 func (p *Path) IsEmptyDir() bool {
-	return p.IsDir() && !p.HasGlobMatch("*")
+	return isEmptyDir(hostFS{}, p)
 }
 
 // Exists reports whether this Path exists. A symlink is judged by its target,
@@ -37,16 +34,15 @@ func (p *Path) IsEmptyDir() bool {
 // itself. A path that cannot be checked, such as for missing permissions, does
 // not exist either.
 func (p *Path) Exists() bool {
-	_, err := p.Stat()
-	return err == nil
+	return exists(hostFS{}, p)
 }
 
 // LExists reports whether this Path exists, without following symlinks. A
 // symlink exists, whether its target exists or not. A path that cannot be
 // checked, such as for missing permissions, does not exist.
 func (p *Path) LExists() bool {
-	exists, err := lexists(p)
-	return exists && err == nil
+	found, err := lexists(hostFS{}, p)
+	return found && err == nil
 }
 
 // Resolve returns the absolute path of this Path with every symbolic link
@@ -74,12 +70,7 @@ func (p *Path) Resolve() (*Path, error) {
 // A missing path returns [ErrNotExist], and denied access returns
 // [ErrPermissionDenied]. Any other failure returns [ErrStat].
 func (p *Path) Stat() (*FileInfo, error) {
-	info, err := os.Stat(p.String())
-	if err != nil {
-		return nil, osErr(ErrStat, err, *p)
-	}
-
-	return newFileInfo(info), nil
+	return stat(hostFS{}, p)
 }
 
 // Lstat returns the [FileInfo] of this Path without following symbolic links.
@@ -88,37 +79,32 @@ func (p *Path) Stat() (*FileInfo, error) {
 // A missing path returns [ErrNotExist], and denied access returns
 // [ErrPermissionDenied]. Any other failure returns [ErrStat].
 func (p *Path) Lstat() (*FileInfo, error) {
-	info, err := os.Lstat(p.String())
-	if err != nil {
-		return nil, osErr(ErrStat, err, *p)
-	}
-
-	return newFileInfo(info), nil
+	return lstat(hostFS{}, p)
 }
 
 // IsSymlink reports whether this Path is a symbolic link.
 func (p *Path) IsSymlink() bool {
-	return checkFileMode(p, ModeSymlink)
+	return isSymlink(hostFS{}, p)
 }
 
 // IsBlockDevice reports whether this Path is a block device.
 func (p *Path) IsBlockDevice() bool {
-	return checkFileMode(p, ModeDevice) && !checkFileMode(p, ModeCharDevice)
+	return isBlockDevice(hostFS{}, p)
 }
 
 // IsCharDevice reports whether this Path is a character device.
 func (p *Path) IsCharDevice() bool {
-	return checkFileMode(p, ModeDevice) && checkFileMode(p, ModeCharDevice)
+	return isCharDevice(hostFS{}, p)
 }
 
 // IsFIFO reports whether this Path is a named pipe (FIFO).
 func (p *Path) IsFIFO() bool {
-	return checkFileMode(p, ModeNamedPipe)
+	return checkFileMode(hostFS{}, p, ModeNamedPipe)
 }
 
 // IsSocket reports whether this Path is a Unix domain socket.
 func (p *Path) IsSocket() bool {
-	return checkFileMode(p, ModeSocket)
+	return checkFileMode(hostFS{}, p, ModeSocket)
 }
 
 // ReadSymlinkTarget returns the target of the symbolic link at this Path. It
@@ -128,11 +114,81 @@ func (p *Path) IsSocket() bool {
 // [ErrPermissionDenied], and any other failure to read the target returns
 // [ErrReadSymlink].
 func (p *Path) ReadSymlinkTarget() (*Path, error) {
-	if !p.IsSymlink() {
+	return readSymlinkTarget(hostFS{}, p)
+}
+
+// isFile reports whether p exists in fsys and is no directory, as
+// [Path.IsFile] does.
+func isFile(fsys fileSystem, p *Path) bool {
+	info, err := fsys.stat(p)
+	return err == nil && !info.IsDir()
+}
+
+// isDir reports whether p is an existing directory in fsys, as [Path.IsDir]
+// does.
+func isDir(fsys fileSystem, p *Path) bool {
+	info, err := fsys.stat(p)
+	return err == nil && info.IsDir()
+}
+
+// isEmptyDir reports whether p is an existing directory in fsys without
+// entries, as [Path.IsEmptyDir] does.
+func isEmptyDir(fsys fileSystem, p *Path) bool {
+	return isDir(fsys, p) && !hasGlobMatch(fsys, p, "*")
+}
+
+// exists reports whether p exists in fsys, following symbolic links, as
+// [Path.Exists] does.
+func exists(fsys fileSystem, p *Path) bool {
+	_, err := fsys.stat(p)
+	return err == nil
+}
+
+// stat returns the [FileInfo] of p in fsys, following symbolic links, as
+// [Path.Stat] does.
+func stat(fsys fileSystem, p *Path) (*FileInfo, error) {
+	info, err := fsys.stat(p)
+	if err != nil {
+		return nil, osErr(ErrStat, err, *p)
+	}
+
+	return newFileInfo(info), nil
+}
+
+// lstat returns the [FileInfo] of p in fsys without following symbolic links,
+// as [Path.Lstat] does.
+func lstat(fsys fileSystem, p *Path) (*FileInfo, error) {
+	info, err := fsys.lstat(p)
+	if err != nil {
+		return nil, osErr(ErrStat, err, *p)
+	}
+
+	return newFileInfo(info), nil
+}
+
+// isSymlink reports whether p is a symbolic link in fsys.
+func isSymlink(fsys fileSystem, p *Path) bool {
+	return checkFileMode(fsys, p, ModeSymlink)
+}
+
+// isBlockDevice reports whether p is a block device in fsys.
+func isBlockDevice(fsys fileSystem, p *Path) bool {
+	return checkFileMode(fsys, p, ModeDevice) && !checkFileMode(fsys, p, ModeCharDevice)
+}
+
+// isCharDevice reports whether p is a character device in fsys.
+func isCharDevice(fsys fileSystem, p *Path) bool {
+	return checkFileMode(fsys, p, ModeDevice) && checkFileMode(fsys, p, ModeCharDevice)
+}
+
+// readSymlinkTarget returns the target of the symbolic link at p in fsys, as
+// [Path.ReadSymlinkTarget] does.
+func readSymlinkTarget(fsys fileSystem, p *Path) (*Path, error) {
+	if !isSymlink(fsys, p) {
 		return nil, pathErr(ErrNotSymlink, *p)
 	}
 
-	target, err := os.Readlink(p.String())
+	target, err := fsys.readlink(p)
 	if err != nil {
 		return nil, osErr(ErrReadSymlink, err, *p)
 	}
@@ -140,13 +196,13 @@ func (p *Path) ReadSymlinkTarget() (*Path, error) {
 	return NewPath(target), nil
 }
 
-// requireDir returns nil if p is an existing directory, following symbolic
-// links.
+// requireDir returns nil if p is an existing directory in fsys, following
+// symbolic links.
 //
 // An existing non-directory returns [ErrNotDir]. A failed stat returns the
 // error of osErr for [ErrStat], such as [ErrNotExist] for a missing path.
-func requireDir(p *Path) error {
-	info, err := os.Stat(p.String())
+func requireDir(fsys fileSystem, p *Path) error {
+	info, err := fsys.stat(p)
 	if err != nil {
 		return osErr(ErrStat, err, *p)
 	}
@@ -158,14 +214,30 @@ func requireDir(p *Path) error {
 	return nil
 }
 
-// lexists reports whether p exists, without following symbolic links. It
-// tells a missing path apart from one that cannot be checked.
+// requireParent returns nil if the parent directory of p exists in fsys,
+// following symbolic links. A missing or unreachable parent returns
+// [ErrParentNotExist] for p. An error the library created, such as a name a
+// fileSystem rejects, is returned as it is.
+func requireParent(fsys fileSystem, p *Path) error {
+	_, err := fsys.stat(p.Parent())
+	if errors.Is(err, ErrPathlib) {
+		return err
+	}
+	if err != nil {
+		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *p)
+	}
+
+	return nil
+}
+
+// lexists reports whether p exists in fsys, without following symbolic links.
+// It tells a missing path apart from one that cannot be checked.
 //
 // A missing path, including one below a non-directory, returns false and no
 // error. Any other failure returns the error of osErr for [ErrStat], such as
 // [ErrPermissionDenied] for missing permissions.
-func lexists(p *Path) (bool, error) {
-	_, err := os.Lstat(p.String())
+func lexists(fsys fileSystem, p *Path) (bool, error) {
+	_, err := fsys.lstat(p)
 	if err == nil {
 		return true, nil
 	}
@@ -178,10 +250,11 @@ func lexists(p *Path) (bool, error) {
 	return false, osErr(ErrStat, err, *p)
 }
 
-// checkFileMode reports whether the mode of p, without following symbolic
-// links, has a bit of modeMask. A path that cannot be checked has none.
-func checkFileMode(p *Path, modeMask FileMode) bool {
-	info, err := p.Lstat()
+// checkFileMode reports whether the mode of p in fsys, without following
+// symbolic links, has a bit of modeMask. A path that cannot be checked has
+// none.
+func checkFileMode(fsys fileSystem, p *Path, modeMask FileMode) bool {
+	info, err := fsys.lstat(p)
 	if err != nil {
 		return false
 	}

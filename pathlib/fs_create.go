@@ -88,7 +88,7 @@ func DefaultDirOptions() DirOptions {
 //
 // The errors of CreateFileWithOptions apply.
 func CreateFile(path *Path) error {
-	_, err := CreateFileWithOptions(path, DefaultFileOptions())
+	_, err := createFileWithOptions(hostFS{}, path, DefaultFileOptions())
 	return err
 }
 
@@ -108,45 +108,7 @@ func CreateFile(path *Path) error {
 // returns [ErrCreate], and any other failed update of the times returns
 // [ErrSetTimes].
 func CreateFileWithOptions(path *Path, options FileOptions) (bool, error) {
-	err := checkModeBits(options.CreateMode, path)
-	if err != nil {
-		return false, err
-	}
-
-	check := func() (bool, error) {
-		return checkCreateTarget(path, path.IsFile, options.ExistOk, options.UpdateTimes, ErrNotFile, ErrFileExist)
-	}
-
-	exists, err := check()
-	if err != nil || exists {
-		return false, err
-	}
-
-	if options.CreateMode == 0 {
-		options.CreateMode = DefaultFileMode()
-	}
-
-	// O_EXCL refuses a path created since the check, symlinks included, so an
-	// existing file is never truncated and no symlink target is created.
-	file, err := os.OpenFile(path.String(), os.O_RDWR|os.O_CREATE|os.O_EXCL, options.CreateMode)
-	if err != nil {
-		// Another process may have created the path since the check. Checking
-		// again returns the same error as an existing path before the call.
-		if errors.Is(err, fs.ErrExist) {
-			exists, checkErr := check()
-			if checkErr != nil || exists {
-				return false, checkErr
-			}
-		}
-		return false, osCreateErr(ErrCreate, err, *path)
-	}
-
-	err = file.Close()
-	if err != nil {
-		return true, osErr(ErrCreate, err, *path)
-	}
-
-	return true, nil
+	return createFileWithOptions(hostFS{}, path, options)
 }
 
 // MkDir creates a directory at path with [DefaultDirMode]. The parent
@@ -154,7 +116,7 @@ func CreateFileWithOptions(path *Path, options FileOptions) (bool, error) {
 //
 // The errors of [MkDirWithOptions] apply.
 func MkDir(path *Path) error {
-	_, err := MkDirWithOptions(path, DefaultDirOptions())
+	_, err := mkDirWithOptions(hostFS{}, path, DefaultDirOptions())
 	return err
 }
 
@@ -175,43 +137,7 @@ func MkDir(path *Path) error {
 // returns [ErrCreate], and any other failed update of the times returns
 // [ErrSetTimes].
 func MkDirWithOptions(path *Path, options DirOptions) (bool, error) {
-	err := checkModeBits(options.CreateMode, path)
-	if err != nil {
-		return false, err
-	}
-
-	check := func() (bool, error) {
-		return checkCreateTarget(path, path.IsDir, options.ExistOk, options.UpdateTimes, ErrNotDir, ErrDirExist)
-	}
-
-	exists, err := check()
-	if err != nil || exists {
-		return false, err
-	}
-
-	if options.CreateMode == 0 {
-		options.CreateMode = DefaultDirMode()
-	}
-
-	if options.CreateAll {
-		err = os.MkdirAll(path.String(), options.CreateMode)
-	} else {
-		err = os.Mkdir(path.String(), options.CreateMode)
-	}
-
-	if err != nil {
-		// Another process may have created the path since the check. Checking
-		// again returns the same error as an existing path before the call.
-		if errors.Is(err, fs.ErrExist) {
-			exists, checkErr := check()
-			if checkErr != nil || exists {
-				return false, checkErr
-			}
-		}
-		return false, osCreateErr(ErrCreate, err, *path)
-	}
-
-	return true, nil
+	return mkDirWithOptions(hostFS{}, path, options)
 }
 
 // CreateSymlink creates a symbolic link at symlinkPath that points to
@@ -234,24 +160,7 @@ func MkDirWithOptions(path *Path, options DirOptions) (bool, error) {
 // access returns [ErrPermissionDenied]. Any other failure to check the path
 // returns [ErrStat], and any other failed creation returns [ErrCreate].
 func CreateSymlink(symlinkTarget, symlinkPath *Path) error {
-	exists, err := lexists(symlinkPath)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return wrapErr(ErrExist, fs.ErrExist, *symlinkPath)
-	}
-
-	if !symlinkPath.Parent().Exists() {
-		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *symlinkPath)
-	}
-
-	err = os.Symlink(symlinkTarget.String(), symlinkPath.String())
-	if err != nil {
-		return osCreateErr(ErrCreate, err, *symlinkPath)
-	}
-
-	return nil
+	return createSymlink(hostFS{}, symlinkTarget, symlinkPath)
 }
 
 // CreateHardLink creates a hard link at linkPath to the file at target. The
@@ -281,7 +190,9 @@ func CreateSymlink(symlinkTarget, symlinkPath *Path) error {
 // Linux reports it as denied access, which returns ErrPermissionDenied. Any
 // other failed creation returns [ErrCreate].
 func CreateHardLink(target, linkPath *Path) error {
-	targetInfo, err := target.Stat()
+	fsys := hostFS{}
+
+	targetInfo, err := stat(fsys, target)
 	if err != nil {
 		return err
 	}
@@ -289,29 +200,30 @@ func CreateHardLink(target, linkPath *Path) error {
 		return pathErr(ErrNotFile, *target)
 	}
 
-	exists, err := lexists(linkPath)
+	found, err := lexists(fsys, linkPath)
 	if err != nil {
 		return err
 	}
-	if exists {
+	if found {
 		return wrapErr(ErrExist, fs.ErrExist, *linkPath)
 	}
 
-	if !linkPath.Parent().Exists() {
-		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *linkPath)
+	err = requireParent(fsys, linkPath)
+	if err != nil {
+		return err
 	}
 
 	// os.Link follows a symlink on some systems and links the symlink itself
 	// on others, so the symlink is resolved to link the same file everywhere.
 	file := target
-	if target.IsSymlink() {
+	if isSymlink(fsys, target) {
 		file, err = target.Resolve()
 		if err != nil {
 			return err
 		}
 	}
 
-	err = os.Link(file.String(), linkPath.String())
+	err = fsys.link(file, linkPath)
 	if err != nil {
 		return osLinkErr(err, *file, *linkPath)
 	}
@@ -338,9 +250,121 @@ func (p *Path) HardLinkTo(linkPath *Path) error {
 	return CreateHardLink(p, linkPath)
 }
 
-// checkCreateTarget checks the path an entry is created at and reports whether
-// the path exists. isKind reports whether the existing path has the kind of
-// the created entry.
+// createFileWithOptions creates an empty file at path in fsys with options, as
+// [CreateFileWithOptions] does.
+func createFileWithOptions(fsys fileSystem, path *Path, options FileOptions) (bool, error) {
+	err := checkModeBits(options.CreateMode, path)
+	if err != nil {
+		return false, err
+	}
+
+	check := func() (bool, error) {
+		isKind := func() bool { return isFile(fsys, path) }
+		return checkCreateTarget(fsys, path, isKind, options.ExistOk, options.UpdateTimes, ErrNotFile, ErrFileExist)
+	}
+
+	found, err := check()
+	if err != nil || found {
+		return false, err
+	}
+
+	if options.CreateMode == 0 {
+		options.CreateMode = DefaultFileMode()
+	}
+
+	// O_EXCL refuses a path created since the check, symlinks included, so an
+	// existing file is never truncated and no symlink target is created.
+	file, err := fsys.openFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, options.CreateMode)
+	if err != nil {
+		// Another process may have created the path since the check. Checking
+		// again returns the same error as an existing path before the call.
+		if errors.Is(err, fs.ErrExist) {
+			found, checkErr := check()
+			if checkErr != nil || found {
+				return false, checkErr
+			}
+		}
+		return false, osCreateErr(ErrCreate, err, *path)
+	}
+
+	err = file.Close()
+	if err != nil {
+		return true, osErr(ErrCreate, err, *path)
+	}
+
+	return true, nil
+}
+
+// mkDirWithOptions creates a directory at path in fsys with options, as
+// [MkDirWithOptions] does.
+func mkDirWithOptions(fsys fileSystem, path *Path, options DirOptions) (bool, error) {
+	err := checkModeBits(options.CreateMode, path)
+	if err != nil {
+		return false, err
+	}
+
+	check := func() (bool, error) {
+		isKind := func() bool { return isDir(fsys, path) }
+		return checkCreateTarget(fsys, path, isKind, options.ExistOk, options.UpdateTimes, ErrNotDir, ErrDirExist)
+	}
+
+	found, err := check()
+	if err != nil || found {
+		return false, err
+	}
+
+	if options.CreateMode == 0 {
+		options.CreateMode = DefaultDirMode()
+	}
+
+	if options.CreateAll {
+		err = fsys.mkdirAll(path, options.CreateMode)
+	} else {
+		err = fsys.mkdir(path, options.CreateMode)
+	}
+
+	if err != nil {
+		// Another process may have created the path since the check. Checking
+		// again returns the same error as an existing path before the call.
+		if errors.Is(err, fs.ErrExist) {
+			found, checkErr := check()
+			if checkErr != nil || found {
+				return false, checkErr
+			}
+		}
+		return false, osCreateErr(ErrCreate, err, *path)
+	}
+
+	return true, nil
+}
+
+// createSymlink creates a symbolic link at symlinkPath in fsys that points to
+// symlinkTarget, as [CreateSymlink] does.
+func createSymlink(fsys fileSystem, symlinkTarget, symlinkPath *Path) error {
+	found, err := lexists(fsys, symlinkPath)
+	if err != nil {
+		return err
+	}
+	if found {
+		return wrapErr(ErrExist, fs.ErrExist, *symlinkPath)
+	}
+
+	err = requireParent(fsys, symlinkPath)
+	if err != nil {
+		return err
+	}
+
+	err = fsys.symlink(symlinkTarget.String(), symlinkPath)
+	if err != nil {
+		return osCreateErr(ErrCreate, err, *symlinkPath)
+	}
+
+	return nil
+}
+
+// checkCreateTarget checks the path an entry is created at in fsys and reports
+// whether the path exists. isKind reports whether the existing path has the
+// kind of the created entry.
 //
 // An existing path of another kind returns notKind, and an existing path of
 // the kind returns exist unless existOk is set. An accepted existing entry has
@@ -348,14 +372,14 @@ func (p *Path) HardLinkTo(linkPath *Path) error {
 // set. A path that cannot be checked returns the error of [lexists], and times
 // that cannot be set return the errors of [SetTimes].
 func checkCreateTarget(
-	path *Path, isKind func() bool, existOk, updateTimes bool, notKind, exist *ErrorKind,
+	fsys fileSystem, path *Path, isKind func() bool, existOk, updateTimes bool, notKind, exist *ErrorKind,
 ) (bool, error) {
-	exists, err := lexists(path)
+	found, err := lexists(fsys, path)
 	if err != nil {
 		return false, err
 	}
 
-	if !exists {
+	if !found {
 		return false, nil
 	}
 
@@ -369,7 +393,7 @@ func checkCreateTarget(
 
 	if updateTimes {
 		now := time.Now()
-		return true, SetTimes(path, now, now)
+		return true, setTimes(fsys, path, now, now)
 	}
 
 	return true, nil

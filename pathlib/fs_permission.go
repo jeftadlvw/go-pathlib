@@ -3,10 +3,6 @@
 
 package pathlib
 
-import (
-	"os"
-)
-
 const (
 	// posixDefaultFileMode is the default mode of a file outside Windows.
 	posixDefaultFileMode FileMode = 0o644
@@ -47,17 +43,7 @@ func DefaultDirMode() FileMode {
 // [ErrInvalidFileMode]. A missing path returns [ErrNotExist], and denied access
 // returns [ErrPermissionDenied]. Any other failure returns [ErrSetMode].
 func SetMode(path *Path, mode FileMode) error {
-	err := checkModeBits(mode, path)
-	if err != nil {
-		return err
-	}
-
-	err = os.Chmod(path.String(), mode)
-	if err != nil {
-		return osErr(ErrSetMode, err, *path)
-	}
-
-	return nil
+	return setMode(hostFS{}, path, mode)
 }
 
 // effectiveFileMode returns the mode the operating system applies to a file
@@ -81,6 +67,21 @@ func effectiveDirMode(mode FileMode) FileMode {
 		return mode
 	}
 	return windowsDirMode
+}
+
+// setMode sets the mode of path in fsys to mode, as [SetMode] does.
+func setMode(fsys fileSystem, path *Path, mode FileMode) error {
+	err := checkModeBits(mode, path)
+	if err != nil {
+		return err
+	}
+
+	err = fsys.chmod(path, mode)
+	if err != nil {
+		return osErr(ErrSetMode, err, *path)
+	}
+
+	return nil
 }
 
 // checkModeBits returns [ErrInvalidFileMode] for path if mode has bits outside

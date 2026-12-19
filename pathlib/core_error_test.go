@@ -18,15 +18,17 @@ func allKinds() []*ErrorKind {
 	return []*ErrorKind{
 		ErrPathlib,
 		ErrInvalid, ErrInvalidPattern, ErrEmptyPattern, ErrBadPattern, ErrNotAbsolute, ErrNoName, ErrInvalidName,
+		ErrOutsideRoot,
 		ErrInvalidFilter, ErrInvalidFileMode, ErrInvalidOpenMode, ErrInvalidSQLValue,
 		ErrRelImpossible, ErrAnchorMismatch,
 		ErrNotExist, ErrParentNotExist,
 		ErrExist, ErrFileExist, ErrDirExist, ErrNotEmptyDir,
 		ErrPermissionDenied,
+		ErrRootClosed,
 		ErrWrongType, ErrNotFile, ErrNotDir, ErrNotSymlink, ErrTypeMismatch, ErrUnsupportedType,
 		ErrCrossDevice, ErrUnsupported,
 		ErrOperation, ErrLookup, ErrStat, ErrOpen, ErrRead, ErrReadDir, ErrReadSymlink, ErrResolve,
-		ErrCreate, ErrWrite, ErrCopy, ErrRemove, ErrSetMode, ErrSetTimes,
+		ErrCreate, ErrWrite, ErrCopy, ErrRemove, ErrSetMode, ErrSetTimes, ErrClose,
 		ErrWalkInterrupted,
 	}
 }

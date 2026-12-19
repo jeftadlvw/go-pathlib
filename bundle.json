@@ -11,12 +11,13 @@
     "integration": "integration",
     "fs": "fs",
     "io": "io",
-    "temp": "temp"
+    "temp": "temp",
+    "root": "root"
   },
 
   "artifacts": [
     { "name": "core", "groups": ["core", "integration"] },
-    { "name": "full", "groups": ["core", "integration", "fs", "io", "temp"] }
+    { "name": "full", "groups": ["core", "integration", "fs", "io", "temp", "root"] }
   ],
 
   "vendored": {

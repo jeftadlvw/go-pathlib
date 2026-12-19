@@ -21,6 +21,7 @@
 //	│  ├─ not_absolute               ErrNotAbsolute
 //	│  ├─ no_name                    ErrNoName
 //	│  ├─ name                       ErrInvalidName        (*NameError)
+//	│  ├─ outside_root               ErrOutsideRoot
 //	│  ├─ filter                     ErrInvalidFilter
 //	│  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 //	│  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
@@ -34,6 +35,7 @@
 //	│  ├─ dir                        ErrDirExist
 //	│  └─ not_empty_dir              ErrNotEmptyDir
 //	├─ permission_denied             ErrPermissionDenied
+//	├─ root_closed                   ErrRootClosed
 //	├─ wrong_type                    ErrWrongType
 //	│  ├─ not_file                   ErrNotFile
 //	│  ├─ not_dir                    ErrNotDir
@@ -55,7 +57,8 @@
 //	│  ├─ copy                       ErrCopy
 //	│  ├─ remove                     ErrRemove
 //	│  ├─ set_mode                   ErrSetMode
-//	│  └─ set_times                  ErrSetTimes
+//	│  ├─ set_times                  ErrSetTimes
+//	│  └─ close                      ErrClose
 //	└─ walk_interrupted              ErrWalkInterrupted
 package pathlib
 

@@ -16,22 +16,7 @@ import (
 // A nil Path points to no file, so it never equals a Path, nil included. A
 // path that cannot be checked equals no Path either.
 func (p *Path) EqualsFS(other *Path) bool {
-	if p == nil || other == nil {
-		return false
-	}
-
-	// Stat fails for a missing path, so no separate existence check is needed.
-	stat1, err := p.Stat()
-	if err != nil {
-		return false
-	}
-
-	stat2, err := other.Stat()
-	if err != nil {
-		return false
-	}
-
-	return stat1.SameFile(stat2)
+	return equalsFS(hostFS{}, p, other)
 }
 
 // IsOnCaseSensitiveFS reports whether the filesystem at this Path is
@@ -73,12 +58,33 @@ func (p *Path) IsOnCaseSensitiveFS() bool {
 
 	tempFilePathStr := tempFile.Name()
 	_ = tempFile.Close()
-	defer func() { _ = os.Remove(tempFilePathStr) }()
+	defer func() { _ = hostFS{}.remove(NewPath(tempFilePathStr)) }()
 
 	tempFilePath := NewPath(tempFilePathStr)
 
 	modifiedTempFilePathBase := switchCaseAtIndex(tempFilePath.Base(), 0)
 	return !tempFilePath.EqualsFS(tempFilePath.Parent().JoinStrings(modifiedTempFilePathBase))
+}
+
+// equalsFS reports whether p and other point to the same file in fsys, as
+// [Path.EqualsFS] does.
+func equalsFS(fsys fileSystem, p, other *Path) bool {
+	if p == nil || other == nil {
+		return false
+	}
+
+	// Stat fails for a missing path, so no separate existence check is needed.
+	stat1, err := fsys.stat(p)
+	if err != nil {
+		return false
+	}
+
+	stat2, err := fsys.stat(other)
+	if err != nil {
+		return false
+	}
+
+	return os.SameFile(stat1, stat2)
 }
 
 // findFirstLetterIndex returns the byte index of the first letter of s, of any

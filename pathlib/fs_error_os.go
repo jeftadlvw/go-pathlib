@@ -28,7 +28,14 @@ const (
 // the operating system. A condition err matches becomes the error kind of the
 // error. Any other error keeps operation as the error kind. err stays the
 // underlying error of the PathError.
+//
+// An err the library created, such as a path a fileSystem rejected, already has
+// its error kind and is returned unchanged.
 func osErr(operation *ErrorKind, err error, paths ...Path) error {
+	if errors.Is(err, ErrPathlib) {
+		return err
+	}
+
 	return wrapErr(osKind(operation, err), err, paths...)
 }
 
@@ -37,7 +44,7 @@ func osErr(operation *ErrorKind, err error, paths ...Path) error {
 // matching fs.ErrNotExist becomes ErrParentNotExist. Any other error is
 // returned as osErr returns it.
 func osCreateErr(operation *ErrorKind, err error, path Path) error {
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrPathlib) {
 		return wrapErr(ErrParentNotExist, err, path)
 	}
 

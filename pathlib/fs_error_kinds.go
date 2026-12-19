@@ -92,7 +92,7 @@ var (
 
 	// ErrUnsupported is returned when the filesystem or the operating system
 	// does not support an operation, such as a hard link on a filesystem
-	// without hard links. The underlying error matches
+	// without hard links or a [Root] on js. The underlying error matches
 	// [errors.ErrUnsupported].
 	ErrUnsupported = defineError(ErrPathlib, "unsupported", "operation is not supported")
 

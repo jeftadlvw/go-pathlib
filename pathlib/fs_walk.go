@@ -80,24 +80,7 @@ func (p *Path) Walk(walkFunc WalkFunc) error {
 // does. It checks ctx before each entry, and a done ctx interrupts the walk,
 // which returns ctx.Err() as the cause of [ErrWalkInterrupted].
 func (p *Path) WalkContext(ctx context.Context, walkFunc WalkFunc) error {
-	for entry, err := range p.WalkSeqContext(ctx) {
-		if err != nil {
-			return err
-		}
-
-		walkErr := walkFunc(entry)
-		if walkErr == nil {
-			continue
-		}
-
-		// Walk does not descend, so SkipDir and SkipAll both end it.
-		if errors.Is(walkErr, SkipAll) || errors.Is(walkErr, SkipDir) {
-			return nil
-		}
-		return wrapError(ErrWalkInterrupted, walkErr)
-	}
-
-	return nil
+	return walk(ctx, hostFS{}, p, walkFunc)
 }
 
 // WalkSeq returns an iterator over the entries of this directory, as
@@ -119,31 +102,7 @@ func (p *Path) WalkSeq() iter.Seq2[*Path, error] {
 // The iterator checks ctx before each entry. A done ctx yields ctx.Err() as the
 // cause of [ErrWalkInterrupted]. The errors of [Path.Walk] apply.
 func (p *Path) WalkSeqContext(ctx context.Context) iter.Seq2[*Path, error] {
-	return func(yield func(*Path, error) bool) {
-		err := requireDir(p)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-
-		entries, err := readDirSorted(p)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-
-		for _, entry := range entries {
-			err := ctx.Err()
-			if err != nil {
-				yield(nil, wrapError(ErrWalkInterrupted, err))
-				return
-			}
-
-			if !yield(p.JoinStrings(entry.Name()), nil) {
-				return
-			}
-		}
-	}
+	return walkSeq(ctx, hostFS{}, p)
 }
 
 // WalkR calls walkFunc for every entry below this directory, recursively and
@@ -169,22 +128,73 @@ func (p *Path) WalkR(walkFunc WalkRFunc) error {
 // done ctx interrupts the walk, which returns ctx.Err() as the cause of
 // [ErrWalkInterrupted].
 func (p *Path) WalkRContext(ctx context.Context, walkFunc WalkRFunc) error {
-	return p.walkRContext(ctx, func(entryPath *Path, _ fs.DirEntry, localDirError error) error {
-		return callbackErr(walkFunc(entryPath, localDirError), localDirError)
-	})
+	return walkRContext(ctx, hostFS{}, p, walkRFuncAdapter(walkFunc))
 }
 
-// walkRContext walks as [Path.WalkRContext] does, with a walkEntryFunc. It
-// returns an error of walkFunc unchanged, so its caller decides on the error
-// kind. Path.WalkRContext gives it ErrWalkInterrupted, and a glob returns its
-// own errors as they are.
-func (p *Path) walkRContext(ctx context.Context, walkFunc walkEntryFunc) error {
-	err := requireDir(p)
+// walk calls walkFunc for every entry of the directory p in fsys, as
+// [Path.WalkContext] does.
+func walk(ctx context.Context, fsys fileSystem, p *Path, walkFunc WalkFunc) error {
+	for entry, err := range walkSeq(ctx, fsys, p) {
+		if err != nil {
+			return err
+		}
+
+		walkErr := walkFunc(entry)
+		if walkErr == nil {
+			continue
+		}
+
+		// Walk does not descend, so SkipDir and SkipAll both end it.
+		if errors.Is(walkErr, SkipAll) || errors.Is(walkErr, SkipDir) {
+			return nil
+		}
+		return wrapError(ErrWalkInterrupted, walkErr)
+	}
+
+	return nil
+}
+
+// walkSeq returns an iterator over the entries of the directory p in fsys, as
+// [Path.WalkSeqContext] does.
+func walkSeq(ctx context.Context, fsys fileSystem, p *Path) iter.Seq2[*Path, error] {
+	return func(yield func(*Path, error) bool) {
+		err := requireDir(fsys, p)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+
+		entries, err := readDirSorted(fsys, p)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+
+		for _, entry := range entries {
+			err := ctx.Err()
+			if err != nil {
+				yield(nil, wrapError(ErrWalkInterrupted, err))
+				return
+			}
+
+			if !yield(p.JoinStrings(entry.Name()), nil) {
+				return
+			}
+		}
+	}
+}
+
+// walkRContext walks the directory p in fsys as [Path.WalkRContext] does, with
+// a walkEntryFunc. It returns an error of walkFunc unchanged, so its caller
+// decides on the error kind. Path.WalkRContext gives it ErrWalkInterrupted, and
+// a glob returns its own errors as they are.
+func walkRContext(ctx context.Context, fsys fileSystem, p *Path, walkFunc walkEntryFunc) error {
+	err := requireDir(fsys, p)
 	if err != nil {
 		return err
 	}
 
-	err = walkR(ctx, p, nil, walkFunc)
+	err = walkR(ctx, fsys, p, nil, walkFunc)
 
 	// SkipAll ends the walk successfully.
 	if errors.Is(err, SkipAll) {
@@ -192,6 +202,15 @@ func (p *Path) walkRContext(ctx context.Context, walkFunc walkEntryFunc) error {
 	}
 
 	return err
+}
+
+// walkRFuncAdapter returns the walkEntryFunc that calls walkFunc and returns
+// its error as callbackErr does, so an error of walkFunc becomes the cause of
+// ErrWalkInterrupted.
+func walkRFuncAdapter(walkFunc WalkRFunc) walkEntryFunc {
+	return func(entryPath *Path, _ fs.DirEntry, localDirError error) error {
+		return callbackErr(walkFunc(entryPath, localDirError), localDirError)
+	}
 }
 
 // sortDirEntries orders directory entries lexically by name, which is the order
@@ -203,13 +222,14 @@ func sortDirEntries(entries []os.DirEntry) {
 	})
 }
 
-// readDirSorted reads the entries of dir in lexical order, as os.ReadDir does.
+// readDirSorted reads the entries of dir in fsys in lexical order, as
+// os.ReadDir does.
 //
 // It opens and reads dir in two steps, so each failure keeps its own kind. A
 // failed open returns the error of osErr for [ErrOpen], and a failed read the
 // error of osErr for [ErrReadDir]. os.ReadDir returns one error for both steps.
-func readDirSorted(dir *Path) ([]os.DirEntry, error) {
-	file, err := os.Open(dir.String())
+func readDirSorted(fsys fileSystem, dir *Path) ([]os.DirEntry, error) {
+	file, err := fsys.openFile(dir, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, osErr(ErrOpen, err, *dir)
 	}
@@ -226,14 +246,14 @@ func readDirSorted(dir *Path) ([]os.DirEntry, error) {
 	return entries, nil
 }
 
-// walkR calls walkFunc for all entries below dir, recursively and in
+// walkR calls walkFunc for all entries below dir in fsys, recursively and in
 // pre-order. A subdirectory is passed to walkFunc before it is read, so
 // SkipDir avoids reading it. dirEntry is the entry of dir in its parent
 // directory, or nil for the walked root.
 //
 // SkipDir is consumed at the level that returns it, so it never leaves the
 // current call. SkipAll is passed up, so the whole walk unwinds.
-func walkR(ctx context.Context, dir *Path, dirEntry fs.DirEntry, walkFunc walkEntryFunc) error {
+func walkR(ctx context.Context, fsys fileSystem, dir *Path, dirEntry fs.DirEntry, walkFunc walkEntryFunc) error {
 	err := ctx.Err()
 	if err != nil {
 		return wrapError(ErrWalkInterrupted, err)
@@ -244,7 +264,7 @@ func walkR(ctx context.Context, dir *Path, dirEntry fs.DirEntry, walkFunc walkEn
 	// read fails to open or read below and is handed to walkFunc like any other
 	// directory error.
 
-	entries, err := readDirSorted(dir)
+	entries, err := readDirSorted(fsys, dir)
 	if err != nil {
 		return handleDirErr(dir, dirEntry, err, walkFunc)
 	}
@@ -274,7 +294,7 @@ func walkR(ctx context.Context, dir *Path, dirEntry fs.DirEntry, walkFunc walkEn
 		// The entry does not follow symlinks, so a symlink is no directory
 		// here.
 		if entry.IsDir() {
-			subErr := walkR(ctx, entryPath, entry, walkFunc)
+			subErr := walkR(ctx, fsys, entryPath, entry, walkFunc)
 			if subErr != nil {
 				return subErr
 			}

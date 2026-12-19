@@ -32,29 +32,7 @@ import (
 // directory and returns [ErrLookup] if it cannot be determined. On Windows, a
 // source and destination on different volumes return [ErrAnchorMismatch].
 func Copy(source, destination *Path) error {
-	sourceExists, err := lexists(source)
-	if err != nil {
-		return err
-	}
-	if !sourceExists {
-		return wrapErr(ErrNotExist, fs.ErrNotExist, *source)
-	}
-
-	if !destination.Parent().Exists() {
-		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *destination)
-	}
-
-	switch {
-	// IsFile and IsDir follow symlinks, so symlinks are checked first.
-	case source.IsSymlink():
-		return copySymlink(source, destination)
-	case source.IsFile():
-		return copyFile(source, destination)
-	case source.IsDir():
-		return copyDir(source, destination)
-	default:
-		return pathErr(ErrUnsupportedType, *source)
-	}
+	return copyEntry(hostFS{}, source, destination)
 }
 
 // Move moves the entry at source to destination. A symlink is moved as a
@@ -79,38 +57,13 @@ func Copy(source, destination *Path) error {
 // returns [ErrReadSymlink]. The errors of [Copy], [Remove], and [RemoveAll]
 // apply.
 func Move(source, destination *Path) error {
-	sourceInfo, err := os.Lstat(source.String())
-	if err != nil {
-		return osErr(ErrStat, err, *source)
-	}
-
-	if !sourceInfo.IsDir() || !destination.IsEmptyDir() {
-		destinationExists, err := lexists(destination)
-		if err != nil {
-			return err
-		}
-		if destinationExists {
-			return wrapErr(ErrExist, fs.ErrExist, *destination)
-		}
-	}
-
-	moved, err := moveInPlace(source, destination, sourceInfo)
-	if moved || err != nil {
-		return err
-	}
-
-	err = Copy(source, destination)
-	if err != nil {
-		return err
-	}
-
-	return RemoveAll(source)
+	return move(hostFS{}, source, destination)
 }
 
 // Rename moves the entry at source to name in the same directory, as [Move]
 // does. The errors of Move apply.
 func Rename(source *Path, name string) error {
-	return Move(source, source.Parent().JoinStrings(name))
+	return move(hostFS{}, source, source.Parent().JoinStrings(name))
 }
 
 // CopyFromFS copies the file system fsys into the directory destination. It
@@ -143,7 +96,7 @@ func CopyFromFS(fsys fs.FS, destination *Path) error {
 		return wrapErr(ErrParentNotExist, fs.ErrNotExist, *destination)
 	}
 
-	err := requireCopyFromFSDestination(destination)
+	err := requireCopyFromFSDestination(hostFS{}, destination)
 	if err != nil {
 		return err
 	}
@@ -156,17 +109,76 @@ func CopyFromFS(fsys fs.FS, destination *Path) error {
 	return nil
 }
 
+// copyEntry copies the entry at source in fsys to destination, as [Copy]
+// does.
+func copyEntry(fsys fileSystem, source, destination *Path) error {
+	sourceExists, err := lexists(fsys, source)
+	if err != nil {
+		return err
+	}
+	if !sourceExists {
+		return wrapErr(ErrNotExist, fs.ErrNotExist, *source)
+	}
+
+	err = requireParent(fsys, destination)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	// IsFile and IsDir follow symlinks, so symlinks are checked first.
+	case isSymlink(fsys, source):
+		return copySymlink(fsys, source, destination)
+	case isFile(fsys, source):
+		return copyFile(fsys, source, destination)
+	case isDir(fsys, source):
+		return copyDir(fsys, source, destination)
+	default:
+		return pathErr(ErrUnsupportedType, *source)
+	}
+}
+
+// move moves the entry at source in fsys to destination, as [Move] does.
+func move(fsys fileSystem, source, destination *Path) error {
+	sourceInfo, err := fsys.lstat(source)
+	if err != nil {
+		return osErr(ErrStat, err, *source)
+	}
+
+	if !sourceInfo.IsDir() || !isEmptyDir(fsys, destination) {
+		destinationExists, err := lexists(fsys, destination)
+		if err != nil {
+			return err
+		}
+		if destinationExists {
+			return wrapErr(ErrExist, fs.ErrExist, *destination)
+		}
+	}
+
+	moved, err := moveInPlace(fsys, source, destination, sourceInfo)
+	if moved || err != nil {
+		return err
+	}
+
+	err = copyEntry(fsys, source, destination)
+	if err != nil {
+		return err
+	}
+
+	return removeWithOptions(fsys, source, RemoveOptions{MissingOk: true, Recursive: true})
+}
+
 // moveInPlace gives the entry at source the name destination without copying
 // it. A directory is renamed, and every other entry is moved by moveEntry. It
 // reports false with a nil error where the entry has to be copied, such as
 // across filesystems.
-func moveInPlace(source, destination *Path, sourceInfo fs.FileInfo) (bool, error) {
+func moveInPlace(fsys fileSystem, source, destination *Path, sourceInfo fs.FileInfo) (bool, error) {
 	if sourceInfo.IsDir() {
-		err := os.Rename(source.String(), destination.String())
+		err := fsys.rename(source, destination)
 		return err == nil, nil
 	}
 
-	return moveEntry(source, destination, sourceInfo)
+	return moveEntry(fsys, source, destination, sourceInfo)
 }
 
 // moveEntry gives the entry at source, which is no directory, the name
@@ -176,29 +188,33 @@ func moveInPlace(source, destination *Path, sourceInfo fs.FileInfo) (bool, error
 // returns [ErrExist]. moveEntry reports false with a nil error where the
 // filesystem cannot give the name, such as across filesystems, so the caller
 // copies the entry. A symlink that cannot be created is renamed instead.
-func moveEntry(source, destination *Path, sourceInfo fs.FileInfo) (bool, error) {
+func moveEntry(fsys fileSystem, source, destination *Path, sourceInfo fs.FileInfo) (bool, error) {
 	var err error
-	isSymlink := sourceInfo.Mode()&fs.ModeSymlink != 0
-	if isSymlink {
-		target, readErr := os.Readlink(source.String())
+	sourceIsSymlink := sourceInfo.Mode()&fs.ModeSymlink != 0
+	if sourceIsSymlink {
+		target, readErr := fsys.readlink(source)
 		if readErr != nil {
 			return false, osErr(ErrReadSymlink, readErr, *source)
 		}
-		err = os.Symlink(target, destination.String())
+		err = fsys.symlink(target, destination)
 	} else {
-		err = os.Link(source.String(), destination.String())
+		err = fsys.link(source, destination)
 	}
 
 	switch {
 	case err == nil:
-		err = removeMovedSource(source, destination, sourceInfo)
+		err = removeMovedSource(fsys, source, destination, sourceInfo)
 		return err == nil, err
+	case errors.Is(err, ErrPathlib):
+		// The fileSystem rejected the name, such as a symlink target outside
+		// a Root. A rename would move the entry anyway.
+		return false, err
 	case errors.Is(err, fs.ErrExist):
 		return false, osErr(ErrCreate, err, *destination)
-	case isSymlink:
+	case sourceIsSymlink:
 		// Windows creates symlinks with a privilege alone. A rename needs none,
 		// but it replaces an entry created at destination since the check.
-		err = os.Rename(source.String(), destination.String())
+		err = fsys.rename(source, destination)
 		return err == nil, nil
 	default:
 		return false, nil
@@ -208,10 +224,10 @@ func moveEntry(source, destination *Path, sourceInfo fs.FileInfo) (bool, error) 
 // removeMovedSource removes source after moveEntry gave its entry the name
 // destination. If source cannot be removed, the new name is removed again, so
 // the move changes nothing.
-func removeMovedSource(source, destination *Path, sourceInfo fs.FileInfo) error {
-	err := Remove(source)
+func removeMovedSource(fsys fileSystem, source, destination *Path, sourceInfo fs.FileInfo) error {
+	err := removeWithOptions(fsys, source, DefaultRemoveOptions())
 	if err != nil {
-		_ = os.Remove(destination.String())
+		_ = fsys.remove(destination)
 		return err
 	}
 
@@ -219,27 +235,27 @@ func removeMovedSource(source, destination *Path, sourceInfo fs.FileInfo) error 
 	// hard link shares the attribute, so it is set again.
 	readOnly := sourceInfo.Mode().Perm() == windowsReadOnlyFileMode
 	if runningOnWindows && sourceInfo.Mode().IsRegular() && readOnly {
-		return SetMode(destination, windowsReadOnlyFileMode)
+		return setMode(fsys, destination, windowsReadOnlyFileMode)
 	}
 
 	return nil
 }
 
-// copyFile copies the file at source to destination, whose parent directory
-// exists.
-func copyFile(source, destination *Path) error {
+// copyFile copies the file at source in fsys to destination, whose parent
+// directory exists.
+func copyFile(fsys fileSystem, source, destination *Path) error {
 	// The copy takes the permission of the source.
-	sourceInfo, err := source.Stat()
+	sourceInfo, err := stat(fsys, source)
 	if err != nil {
 		return err
 	}
 
-	err = requireCopyFileDestinationFree(source, destination)
+	err = requireCopyFileDestinationFree(fsys, source, destination)
 	if err != nil {
 		return err
 	}
 
-	sourceFile, err := os.Open(source.String())
+	sourceFile, err := fsys.openFile(source, os.O_RDONLY, 0)
 	if err != nil {
 		return osErr(ErrOpen, err, *source)
 	}
@@ -248,12 +264,12 @@ func copyFile(source, destination *Path) error {
 
 	// O_EXCL refuses a path created since the check, symlinks included, so
 	// nothing is overwritten or written through.
-	destinationFile, err := os.OpenFile(destination.String(), os.O_RDWR|os.O_CREATE|os.O_EXCL, sourceInfo.Mode())
+	destinationFile, err := fsys.openFile(destination, os.O_RDWR|os.O_CREATE|os.O_EXCL, sourceInfo.Mode())
 	if err != nil {
 		// Checking again returns the same error as an existing destination
 		// before the call.
 		if errors.Is(err, fs.ErrExist) {
-			checkErr := requireCopyFileDestinationFree(source, destination)
+			checkErr := requireCopyFileDestinationFree(fsys, source, destination)
 			if checkErr != nil {
 				return checkErr
 			}
@@ -278,64 +294,66 @@ func copyFile(source, destination *Path) error {
 	return nil
 }
 
-// copySymlink copies the symlink at source to destination, whose parent
-// directory exists. A relative target is rebased to destination.
-func copySymlink(source, destination *Path) error {
-	target, err := source.ReadSymlinkTarget()
+// copySymlink copies the symlink at source in fsys to destination, whose
+// parent directory exists. A relative target is rebased to destination.
+func copySymlink(fsys fileSystem, source, destination *Path) error {
+	target, err := readSymlinkTarget(fsys, source)
 	if err != nil {
 		return err
 	}
 
 	if target.IsRelative() {
-		target, err = rebaseSymlinkTarget(target, source, destination)
+		target, err = rebaseSymlinkTarget(fsys, target, source, destination)
 		if err != nil {
 			return err
 		}
 	}
 
-	return CreateSymlink(target, destination)
+	return createSymlink(fsys, target, destination)
 }
 
 // rebaseSymlinkTarget returns the relative target of the source symlink as seen
-// from the destination symlink, so both point to the same path.
+// from the destination symlink, so both point to the same path. The target is
+// joined to the way from the destination to the source, so a target that
+// climbs above the base of fsys keeps climbing, and a Root refuses it.
 //
-// A relative source or destination is relative to the working directory, as the
-// operating system resolves it. Both parents are made absolute first, so they
-// share a base.
-func rebaseSymlinkTarget(target, source, destination *Path) (*Path, error) {
-	sourceParent, err := source.Parent().MakeAbsolute()
+// A relative source or destination is relative to the base of fsys, such as
+// the working directory. Both parents are made absolute first, so they share a
+// base.
+func rebaseSymlinkTarget(fsys fileSystem, target, source, destination *Path) (*Path, error) {
+	sourceParent, err := makeAbsolute(fsys, source.Parent())
 	if err != nil {
 		return nil, err
 	}
 
-	destinationParent, err := destination.Parent().MakeAbsolute()
+	destinationParent, err := makeAbsolute(fsys, destination.Parent())
 	if err != nil {
 		return nil, err
 	}
 
-	absoluteTarget, err := target.AbsoluteFrom(sourceParent)
+	way, err := sourceParent.RelativeTo(destinationParent)
 	if err != nil {
 		return nil, err
 	}
 
-	return absoluteTarget.RelativeTo(destinationParent)
+	return way.Join(target), nil
 }
 
-// copyDir copies the directory at source with its whole tree to destination,
-// whose parent directory exists.
-func copyDir(source, destination *Path) error {
-	err := prepareCopyDirDestination(source, destination)
+// copyDir copies the directory at source in fsys with its whole tree to
+// destination, whose parent directory exists.
+func copyDir(fsys fileSystem, source, destination *Path) error {
+	err := prepareCopyDirDestination(fsys, source, destination)
 	if err != nil {
 		return err
 	}
 
-	entries, err := os.ReadDir(source.String())
+	entries, err := readDirSorted(fsys, source)
 	if err != nil {
-		return osErr(ErrReadDir, err, *source)
+		return err
 	}
 
 	for _, entry := range entries {
-		err := Copy(source.JoinStrings(entry.Name()), destination.JoinStrings(entry.Name()))
+		err := copyEntry(fsys, source.JoinStrings(entry.Name()), destination.JoinStrings(entry.Name()))
 		if err != nil {
 			return err
 		}
@@ -347,19 +365,19 @@ func copyDir(source, destination *Path) error {
 // prepareCopyDirDestination makes destination ready to receive the entries of
 // the directory at source. A missing destination is created with the
 // permission of source. An existing destination must be an empty directory.
-func prepareCopyDirDestination(source, destination *Path) error {
-	sourceInfo, err := source.Stat()
+func prepareCopyDirDestination(fsys fileSystem, source, destination *Path) error {
+	sourceInfo, err := stat(fsys, source)
 	if err != nil {
 		return err
 	}
 
-	destinationExists, err := lexists(destination)
+	destinationExists, err := lexists(fsys, destination)
 	if err != nil {
 		return err
 	}
 
 	if !destinationExists {
-		err = os.Mkdir(destination.String(), sourceInfo.Mode())
+		err = fsys.mkdir(destination, sourceInfo.Mode())
 		if err != nil {
 			return osCreateErr(ErrCreate, err, *destination)
 		}
@@ -367,19 +385,20 @@ func prepareCopyDirDestination(source, destination *Path) error {
 	}
 
 	switch {
-	case destination.IsFile():
+	case isFile(fsys, destination):
 		return pathErr(ErrTypeMismatch, *source, *destination)
-	case destination.IsDir():
-		return requireEmptyDir(destination)
+	case isDir(fsys, destination):
+		return requireEmptyDir(fsys, destination)
 	default:
 		return wrapErr(ErrExist, fs.ErrExist, *destination)
 	}
 }
 
-// requireEmptyDir returns [ErrNotEmptyDir] if the directory dir has entries.
-// The underlying error is fs.ErrExist, as for every kind below [ErrExist].
-func requireEmptyDir(dir *Path) error {
-	file, err := os.Open(dir.String())
+// requireEmptyDir returns [ErrNotEmptyDir] if the directory dir in fsys has
+// entries. The underlying error is fs.ErrExist, as for every kind below
+// [ErrExist].
+func requireEmptyDir(fsys fileSystem, dir *Path) error {
+	file, err := fsys.openFile(dir, os.O_RDONLY, 0)
 	if err != nil {
 		return osErr(ErrOpen, err, *dir)
 	}
@@ -400,49 +419,49 @@ func requireEmptyDir(dir *Path) error {
 }
 
 // requireCopyFileDestinationFree returns an error if anything exists at the
-// destination of a file copied from source. An existing file returns
+// destination of a file copied from source in fsys. An existing file returns
 // [ErrFileExist], a directory returns [ErrTypeMismatch], and any other entry
 // returns [ErrExist]. A path that cannot be checked returns the error of
 // [lexists].
-func requireCopyFileDestinationFree(source, destination *Path) error {
+func requireCopyFileDestinationFree(fsys fileSystem, source, destination *Path) error {
 	// A broken symlink exists too, and writing through it would create its
 	// target.
-	exists, err := lexists(destination)
+	found, err := lexists(fsys, destination)
 	if err != nil {
 		return err
 	}
 
-	if !exists {
+	if !found {
 		return nil
 	}
 
 	switch {
-	case destination.IsFile():
+	case isFile(fsys, destination):
 		return wrapErr(ErrFileExist, fs.ErrExist, *destination)
-	case destination.IsDir():
+	case isDir(fsys, destination):
 		return pathErr(ErrTypeMismatch, *source, *destination)
 	default:
 		return wrapErr(ErrExist, fs.ErrExist, *destination)
 	}
 }
 
-// requireCopyFromFSDestination returns an error unless destination is missing
-// or an empty directory, which [CopyFromFS] can copy into. A symlink to a
+// requireCopyFromFSDestination returns an error unless destination in fsys is
+// missing or an empty directory, which [CopyFromFS] can copy into. A symlink to a
 // directory is followed, as [os.CopyFS] follows it. An existing non-directory
 // returns [ErrNotDir], a directory with entries returns [ErrNotEmptyDir], and
 // any other entry, such as a broken symlink, returns [ErrExist].
-func requireCopyFromFSDestination(destination *Path) error {
-	exists, err := lexists(destination)
+func requireCopyFromFSDestination(fsys fileSystem, destination *Path) error {
+	found, err := lexists(fsys, destination)
 	if err != nil {
 		return err
 	}
 
 	switch {
-	case !exists:
+	case !found:
 		return nil
-	case destination.IsDir():
-		return requireEmptyDir(destination)
-	case destination.IsFile():
+	case isDir(fsys, destination):
+		return requireEmptyDir(fsys, destination)
+	case isFile(fsys, destination):
 		return pathErr(ErrNotDir, *destination)
 	default:
 		return wrapErr(ErrExist, fs.ErrExist, *destination)

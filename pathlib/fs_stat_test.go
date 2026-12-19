@@ -798,7 +798,7 @@ func TestLexists(t *testing.T) {
 	runForResults(t, cases, func(t *testing.T, input *Path, expect bool) {
 		t.Helper()
 
-		exists, err := lexists(input)
+		exists, err := lexists(hostFS{}, input)
 		require.NoError(t, err)
 		require.Equal(t, expect, exists)
 	})
@@ -811,7 +811,7 @@ func TestLexists_UncheckablePathIsAnError(t *testing.T) {
 	file := writeTempFile(t, dir, "file.txt", "")
 	lockDir(t, dir)
 
-	exists, err := lexists(file)
+	exists, err := lexists(hostFS{}, file)
 	require.False(t, exists)
 	require.ErrorIs(t, err, ErrPermissionDenied)
 	require.ErrorIs(t, err, fs.ErrPermission)
@@ -826,7 +826,7 @@ func TestRequireDir(t *testing.T) {
 	root := setupTempDir(t)
 	missing := root.JoinStrings("missing")
 
-	err := requireDir(missing)
+	err := requireDir(hostFS{}, missing)
 	var kind *ErrorKind
 	require.ErrorAs(t, err, &kind)
 	require.Equal(t, ErrNotExist, kind)
@@ -836,6 +836,6 @@ func TestRequireDir(t *testing.T) {
 	require.Equal(t, []Path{*missing}, cause.Paths())
 	require.ErrorIs(t, cause.Unwrap(), fs.ErrNotExist, "the os cause is kept")
 
-	require.NoError(t, requireDir(root))
-	require.NoError(t, requireDir(createTempSymlinkAbs(t, root, ".", "link")))
+	require.NoError(t, requireDir(hostFS{}, root))
+	require.NoError(t, requireDir(hostFS{}, createTempSymlinkAbs(t, root, ".", "link")))
 }

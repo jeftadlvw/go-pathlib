@@ -50,7 +50,7 @@ func DefaultOpenOptions() OpenOptions {
 //
 // The errors of OpenFileWithOptions apply.
 func OpenFile(path *Path) (*os.File, error) {
-	return OpenFileWithOptions(path, DefaultOpenOptions())
+	return openFileWithOptions(hostFS{}, path, DefaultOpenOptions())
 }
 
 // OpenFileWithOptions opens the file at path with options. The caller closes
@@ -65,36 +65,7 @@ func OpenFile(path *Path) (*os.File, error) {
 // access returns [ErrPermissionDenied]. Any other failure to open the file
 // returns [ErrOpen], to create it [ErrCreate], and to check it [ErrStat].
 func OpenFileWithOptions(path *Path, options OpenOptions) (*os.File, error) {
-	err := checkModeBits(options.CreateMode, path)
-	if err != nil {
-		return nil, err
-	}
-
-	if options.CreateMode == 0 {
-		options.CreateMode = defaultOpenCreateMode
-	}
-
-	flags, ok := options.OpenMode.flags()
-	if !ok {
-		return nil, openModeErr(options.OpenMode, *path)
-	}
-
-	if options.CreateIfNotExists {
-		if flags == os.O_RDONLY && runningOnWindows {
-			// On Windows, O_CREATE|O_RDONLY either fails for existing read-only
-			// files (O_CREATE requires write access) or returns a writable
-			// handle for new files. Separate creation from opening to guarantee
-			// a read-only handle.
-			err = createIfMissing(path, options.CreateMode)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			flags |= os.O_CREATE
-		}
-	}
-
-	return openNonDir(path, flags, options.CreateMode)
+	return openFileWithOptions(hostFS{}, path, options)
 }
 
 // ReadFile returns the content of the file at path. It wraps [os.ReadFile].
@@ -102,12 +73,7 @@ func OpenFileWithOptions(path *Path, options OpenOptions) (*os.File, error) {
 // A missing file returns [ErrNotExist], and denied access returns
 // [ErrPermissionDenied]. Any other failure returns [ErrRead].
 func ReadFile(path *Path) ([]byte, error) {
-	bytes, err := os.ReadFile(path.String())
-	if err != nil {
-		return nil, osErr(ErrRead, err, *path)
-	}
-
-	return bytes, nil
+	return readFile(hostFS{}, path)
 }
 
 // ReadFileToString returns the content of the file at path as a string, as
@@ -159,7 +125,7 @@ func WriteString(path *Path, data string) (int, error) {
 // other failure to check the path returns [ErrStat], to open the file
 // [ErrOpen], and to write [ErrWrite].
 func WriteBytesWithOptions(path *Path, data []byte, options FileOptions) (int, error) {
-	return writeBytes(path, data, os.O_TRUNC, options)
+	return writeBytes(hostFS{}, path, data, os.O_TRUNC, options)
 }
 
 // WriteStringWithOptions writes data to the file at path with options, as
@@ -183,7 +149,7 @@ func WriteStringWithOptions(path *Path, data string, options FileOptions) (int, 
 // returns [ErrPermissionDenied]. Any other failure to check the path returns
 // [ErrStat], to open the file [ErrOpen], and to write [ErrWrite].
 func AppendBytes(path *Path, data []byte) (int, error) {
-	return writeBytes(path, data, os.O_APPEND, FileOptions{ExistOk: true})
+	return writeBytes(hostFS{}, path, data, os.O_APPEND, FileOptions{ExistOk: true})
 }
 
 // AppendString appends data to the file at path, as [AppendBytes] does.
@@ -193,16 +159,62 @@ func AppendString(path *Path, data string) (int, error) {
 	return AppendBytes(path, []byte(data))
 }
 
-// writeBytes writes data to the file at path, opened for writing with the
-// additional flag, which is os.O_TRUNC or os.O_APPEND. A missing file is
+// openFileWithOptions opens the file at path in fsys with options, as
+// [OpenFileWithOptions] does.
+func openFileWithOptions(fsys fileSystem, path *Path, options OpenOptions) (*os.File, error) {
+	err := checkModeBits(options.CreateMode, path)
+	if err != nil {
+		return nil, err
+	}
+
+	if options.CreateMode == 0 {
+		options.CreateMode = defaultOpenCreateMode
+	}
+
+	flags, ok := options.OpenMode.flags()
+	if !ok {
+		return nil, openModeErr(options.OpenMode, *path)
+	}
+
+	if options.CreateIfNotExists {
+		if flags == os.O_RDONLY && runningOnWindows {
+			// On Windows, O_CREATE|O_RDONLY either fails for existing read-only
+			// files (O_CREATE requires write access) or returns a writable
+			// handle for new files. Separate creation from opening to guarantee
+			// a read-only handle.
+			err = createIfMissing(fsys, path, options.CreateMode)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			flags |= os.O_CREATE
+		}
+	}
+
+	return openNonDir(fsys, path, flags, options.CreateMode)
+}
+
+// readFile returns the content of the file at path in fsys, as [ReadFile]
+// does.
+func readFile(fsys fileSystem, path *Path) ([]byte, error) {
+	bytes, err := fsys.readFile(path)
+	if err != nil {
+		return nil, osErr(ErrRead, err, *path)
+	}
+
+	return bytes, nil
+}
+
+// writeBytes writes data to the file at path in fsys, opened for writing with
+// the additional flag, which is os.O_TRUNC or os.O_APPEND. A missing file is
 // created, and options apply as [WriteBytesWithOptions] describes.
-func writeBytes(path *Path, data []byte, flag int, options FileOptions) (int, error) {
+func writeBytes(fsys fileSystem, path *Path, data []byte, flag int, options FileOptions) (int, error) {
 	err := checkModeBits(options.CreateMode, path)
 	if err != nil {
 		return 0, err
 	}
 
-	err = checkWritable(path, options.ExistOk)
+	err = checkWritable(fsys, path, options.ExistOk)
 	if err != nil {
 		return 0, err
 	}
@@ -217,12 +229,12 @@ func writeBytes(path *Path, data []byte, flag int, options FileOptions) (int, er
 		flag |= os.O_EXCL
 	}
 
-	file, err := os.OpenFile(path.String(), flag, options.CreateMode)
+	file, err := fsys.openFile(path, flag, options.CreateMode)
 	if err != nil {
 		// Another process may have created the path since the check. Checking
 		// again returns the same error as an existing path before the call.
 		if errors.Is(err, fs.ErrExist) {
-			checkErr := checkWritable(path, options.ExistOk)
+			checkErr := checkWritable(fsys, path, options.ExistOk)
 			if checkErr != nil {
 				return 0, checkErr
 			}
@@ -247,16 +259,16 @@ func writeBytes(path *Path, data []byte, flag int, options FileOptions) (int, er
 	return n, nil
 }
 
-// createIfMissing creates an empty file with permission perm at path if
+// createIfMissing creates an empty file with permission perm at path in fsys if
 // nothing exists there. A failed creation returns the error of osCreateErr for
 // [ErrCreate].
-func createIfMissing(path *Path, perm FileMode) error {
-	_, err := os.Stat(path.String())
+func createIfMissing(fsys fileSystem, path *Path, perm FileMode) error {
+	_, err := fsys.stat(path)
 	if err == nil {
 		return nil
 	}
 
-	f, err := os.OpenFile(path.String(), os.O_CREATE|os.O_WRONLY, perm)
+	f, err := fsys.openFile(path, os.O_CREATE|os.O_WRONLY, perm)
 	if err != nil {
 		return osCreateErr(ErrCreate, err, *path)
 	}
@@ -265,12 +277,13 @@ func createIfMissing(path *Path, perm FileMode) error {
 	return nil
 }
 
-// openNonDir opens the file at path with flag and perm as [os.OpenFile] does.
+// openNonDir opens the file at path in fsys with flag and perm as [os.OpenFile]
+// does.
 // A file that cannot be opened returns the error of osErr for [ErrOpen], or of
 // osCreateErr if flag creates the file. A failed check of the opened file
 // returns [ErrStat], and a directory returns [ErrNotFile].
-func openNonDir(path *Path, flag int, perm FileMode) (*os.File, error) {
-	file, err := os.OpenFile(path.String(), flag, perm)
+func openNonDir(fsys fileSystem, path *Path, flag int, perm FileMode) (*os.File, error) {
+	file, err := fsys.openFile(path, flag, perm)
 	if err != nil {
 		if flag&os.O_CREATE != 0 {
 			return nil, osCreateErr(ErrOpen, err, *path)
@@ -295,22 +308,23 @@ func openNonDir(path *Path, flag int, perm FileMode) (*os.File, error) {
 	return file, nil
 }
 
-// checkWritable checks that path can be written with the ExistOk option of
-// [FileOptions] set to existOk. An existing path that is no file returns
-// [ErrNotFile], and an existing file returns [ErrFileExist] unless existOk is
-// set. A path that cannot be checked returns the error of [lexists].
-func checkWritable(path *Path, existOk bool) error {
+// checkWritable checks that path in fsys can be written with the ExistOk
+// option of [FileOptions] set to existOk. An existing path that is no file
+// returns [ErrNotFile], and an existing file returns [ErrFileExist] unless
+// existOk is set. A path that cannot be checked returns the error of
+// [lexists].
+func checkWritable(fsys fileSystem, path *Path, existOk bool) error {
 	// The path itself is checked, so a broken symlink is not written through.
-	exists, err := lexists(path)
+	found, err := lexists(fsys, path)
 	if err != nil {
 		return err
 	}
 
-	if !exists {
+	if !found {
 		return nil
 	}
 
-	if !path.IsFile() {
+	if !isFile(fsys, path) {
 		return pathErr(ErrNotFile, *path)
 	}
 

@@ -35,3 +35,12 @@ func (p *Path) Equals(other *Path, opts ...CompareOption) bool {
 func (p *Path) EqualsString(other string, opts ...CompareOption) bool {
 	return p.Equals(NewPathFromPosix(other), opts...)
 }
+
+// lowerCase returns this Path with its names and its Windows anchor in lower
+// case.
+func (p *Path) lowerCase() *Path {
+	lower := p.copyWithNewPath(strings.ToLower(p.path))
+	lower.windowsAnchor = strings.ToLower(p.windowsAnchor)
+
+	return lower
+}

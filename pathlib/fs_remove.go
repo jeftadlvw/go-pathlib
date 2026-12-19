@@ -5,7 +5,6 @@ package pathlib
 import (
 	"errors"
 	"io/fs"
-	"os"
 )
 
 // RemoveOptions configures the removal of a path. The zero value removes a
@@ -33,7 +32,7 @@ func DefaultRemoveOptions() RemoveOptions {
 // It removes as [RemoveWithOptions] does with [DefaultRemoveOptions], and the
 // errors of RemoveWithOptions apply.
 func Remove(path *Path) error {
-	return RemoveWithOptions(path, DefaultRemoveOptions())
+	return removeWithOptions(hostFS{}, path, DefaultRemoveOptions())
 }
 
 // RemoveAll removes the entry at path and, for a directory, its whole tree, as
@@ -42,7 +41,7 @@ func Remove(path *Path) error {
 // It removes as [RemoveWithOptions] does with RemoveOptions.MissingOk and
 // RemoveOptions.Recursive set, and the errors of RemoveWithOptions apply.
 func RemoveAll(path *Path) error {
-	return RemoveWithOptions(path, RemoveOptions{MissingOk: true, Recursive: true})
+	return removeWithOptions(hostFS{}, path, RemoveOptions{MissingOk: true, Recursive: true})
 }
 
 // RemoveWithOptions removes the entry at path with options. It wraps
@@ -57,18 +56,24 @@ func RemoveAll(path *Path) error {
 // Denied access returns [ErrPermissionDenied]. Any other failure to check the
 // path returns [ErrStat], and any other failed removal returns [ErrRemove].
 func RemoveWithOptions(path *Path, options RemoveOptions) error {
-	exists, err := lexists(path)
+	return removeWithOptions(hostFS{}, path, options)
+}
+
+// removeWithOptions removes the entry at path in fsys with options, as
+// [RemoveWithOptions] does.
+func removeWithOptions(fsys fileSystem, path *Path, options RemoveOptions) error {
+	found, err := lexists(fsys, path)
 	if err != nil {
 		return err
 	}
-	if !exists {
+	if !found {
 		return missingRemoveTarget(path, options.MissingOk)
 	}
 
 	if options.Recursive {
-		err = os.RemoveAll(path.String())
+		err = fsys.removeAll(path)
 	} else {
-		err = os.Remove(path.String())
+		err = fsys.remove(path)
 	}
 
 	switch {

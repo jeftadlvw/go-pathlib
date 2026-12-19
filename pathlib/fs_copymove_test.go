@@ -864,7 +864,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.NoError(t, err)
 		require.True(t, moved)
 		requireLExists(t, false, src)
@@ -888,7 +888,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.NoError(t, err)
 		require.True(t, moved)
 
@@ -906,7 +906,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.NoError(t, err)
 		require.True(t, moved)
 		requireLExists(t, false, src)
@@ -928,7 +928,7 @@ func TestMoveEntry(t *testing.T) {
 		// appears in between reaches moveEntry.
 		dst := writeTempFile(t, root, "dst.txt", "old")
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.ErrorIs(t, err, ErrExist)
 		require.False(t, moved)
 		require.True(t, src.IsFile(), "the source is left in place")
@@ -947,7 +947,7 @@ func TestMoveEntry(t *testing.T) {
 		require.NoError(t, err)
 		dst := writeTempFile(t, root, "dst.txt", "old")
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.ErrorIs(t, err, ErrExist)
 		require.False(t, moved)
 		require.True(t, src.IsSymlink(), "the source is left in place")
@@ -973,7 +973,7 @@ func TestMoveEntry(t *testing.T) {
 		require.NoError(t, os.Chmod(dir.String(), 0o555))       //nolint:gosec // The test needs a read-only directory.
 		t.Cleanup(func() { _ = os.Chmod(dir.String(), 0o755) }) //nolint:gosec // Fixtures use common permissions.
 
-		moved, err := moveEntry(src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info)
 		require.ErrorIs(t, err, ErrPermissionDenied)
 		require.False(t, moved)
 		requireLExists(t, false, dst, "the new name is removed again")

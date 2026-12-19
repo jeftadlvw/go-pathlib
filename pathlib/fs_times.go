@@ -4,7 +4,6 @@
 package pathlib
 
 import (
-	"os"
 	"time"
 )
 
@@ -18,7 +17,13 @@ import (
 // A missing path returns [ErrNotExist], and denied access returns
 // [ErrPermissionDenied]. Any other failure returns [ErrSetTimes].
 func SetTimes(path *Path, accessTime, modTime time.Time) error {
-	err := os.Chtimes(path.String(), accessTime, modTime)
+	return setTimes(hostFS{}, path, accessTime, modTime)
+}
+
+// setTimes sets the access and modification times of path in fsys, as
+// [SetTimes] does.
+func setTimes(fsys fileSystem, path *Path, accessTime, modTime time.Time) error {
+	err := fsys.chtimes(path, accessTime, modTime)
 	if err != nil {
 		return osErr(ErrSetTimes, err, *path)
 	}
