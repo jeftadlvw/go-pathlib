@@ -35,6 +35,7 @@ func main() {
 - represent file paths as an own struct type with minimal memory overhead
 - [many functions](docs/pathlib.md#index) for handling file paths
 - implements `encoding.TextMarshaler` and `encoding.TextUnmarshaler`, so encoding libraries of the standard library and third parties, such as JSON, YAML or TOML, read and write paths without extra code
+- keeps names from untrusted sources inside a directory, by their text with `Boundary` and on the filesystem with `Root`
 - integrates with the standard library (e.g. `database/sql`, `flag`, `slices` and `io/fs`) and with some third-party libraries (see [Integrations](#integrations))
 
 ## Integrations
@@ -100,11 +101,6 @@ The file is updated regularly and gives a good general overview on the API. Up-t
 
 The API stabilized and is covered by many test cases. Tests are run on Linux, macOS and Windows. The current API scope is not expected to be modified or reduced.
 The only thing the library needs now is real-world usage in projects to catch missed cross-platform errors and refine the look-and-feel of the APIs. When the library has been tested and evaluated in other projects over a longer time, a v1 release is more likely.
-
-`Next` features are planned and fixed on the roadmap for the next release(s). They extend and improve API semantics and internals and make the library more mature. `Future` features are planned, but not focussed on being implemented next per sé. They might, but are not prioritized.
-
-**Next**
-- [ ] support of `os.Root`, so operations below a root never leave it
 
 **Future**
 - [ ] parallelize recursive filesystem walking and globbing
@@ -175,6 +171,30 @@ A symlink is an entry of its own that points to another path. It can point at a 
 
 `Copy` copies a hard linked file as a new file of its own, while a symlink is copied as a symlink. `Path.ReadSymlinkTarget` returns the path a symlink holds. A hard link holds no path. It names the file directly. `EqualsFS` reports whether two names share a file. `EqualsFS` follows symlinks, so it also reports a symlink and its target as the same file and cannot tell a hard link from a symlink. Use `IsSymlink` to check whether a path is a symlink.
 
+### Untrusted names: `Boundary` and `Root`
+Names from an untrusted source, such as the entries of an archive or a part of a URL, must not leave the directory they are meant for. The library offers two types with the same name checks.
+
+- `Boundary` (`core` group) scopes names to a base path by their text. `NewBoundary(base)` creates it, and `Join`, `JoinStrings`, and `Rel` return names relative to the base path. `Contains` checks a path, and `HostPath` joins a name to the base path. A name is in scope if `IsLocal` reports true for it, and any other name returns `ErrOutsideRoot`. A `Boundary` reads no filesystem, so a symlink below the base path can still lead outside it.
+- `Root` (`fs` group) is an open directory. `OpenRoot(dir)` opens it, and `Close` closes it. It wraps `os.Root`, so every operation resolves its name relative to the open directory. A name, a `..`, or a symlink that leads outside makes the operation fail, also when the tree changes while it runs. `Root` offers the filesystem API of the library with names relative to the directory, such as `ReadFile`, `WriteBytes`, `Copy`, `Walk`, and `Glob`, and its `Boundary` checks the names lexically first.
+
+```go
+root, err := pathlib.OpenRoot(pathlib.NewPath("/srv/uploads"))
+if err != nil {
+    return err
+}
+defer root.Close()
+
+name, err := root.JoinStrings("images", userInput) // ErrOutsideRoot for "../x"
+if err != nil {
+    return err
+}
+data, err := root.ReadFile(name)
+```
+
+`Root.HostPath` returns the path of the host for a name, such as for another program. It resolves the symlinks of the name, but its check only holds at the time of the call. The operations of the `Root` itself are the safe way to access the directory.
+
+A `Root` creates files and directories with the permission bits of a mode alone, and `Root.CreateSymlink` refuses a target that leads outside the directory. As with `os.Root`, a hard link inside the directory to a file outside, mount points, and device files stay reachable, and on Unix `SetMode` and `SetTimes` can act on a symlink that replaces the entry while they run.
+
 ### Handling errors
 Check errors with `errors.Is` against the `Err*` values of pathlib:
 
@@ -214,6 +234,7 @@ pathlib                          ErrPathlib
 │  ├─ not_absolute               ErrNotAbsolute
 │  ├─ no_name                    ErrNoName
 │  ├─ name                       ErrInvalidName        (*NameError)
+│  ├─ outside_root               ErrOutsideRoot
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 │  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
@@ -227,6 +248,7 @@ pathlib                          ErrPathlib
 │  ├─ dir                        ErrDirExist
 │  └─ not_empty_dir              ErrNotEmptyDir
 ├─ permission_denied             ErrPermissionDenied
+├─ root_closed                   ErrRootClosed
 ├─ wrong_type                    ErrWrongType
 │  ├─ not_file                   ErrNotFile
 │  ├─ not_dir                    ErrNotDir
@@ -248,11 +270,12 @@ pathlib                          ErrPathlib
 │  ├─ copy                       ErrCopy
 │  ├─ remove                     ErrRemove
 │  ├─ set_mode                   ErrSetMode
-│  └─ set_times                  ErrSetTimes
+│  ├─ set_times                  ErrSetTimes
+│  └─ close                      ErrClose
 └─ walk_interrupted              ErrWalkInterrupted
 ```
 
-The `core` bundle contains `ErrPathlib`, `ErrInvalid`, `ErrInvalidPattern` with its members, `ErrNotAbsolute`, `ErrNoName`, `ErrInvalidName`, `ErrRelImpossible`, `ErrAnchorMismatch`, `ErrOperation`, and `ErrLookup`.
+The `core` bundle contains `ErrPathlib`, `ErrInvalid`, `ErrInvalidPattern` with its members, `ErrNotAbsolute`, `ErrNoName`, `ErrInvalidName`, `ErrOutsideRoot`, `ErrRelImpossible`, `ErrAnchorMismatch`, `ErrOperation`, and `ErrLookup`.
 
 ### Migrating from `os` and `filepath`
 Most code ported from `os` and `filepath` keeps compiling after switching to `*Path`. The points below are the ones that then quietly behave differently.
