@@ -47,7 +47,9 @@ Some rules of included files apply differently to agents:
   the checkout beside them. CI also builds them without the directive, so
   the required release has to hold every API they use. Bump the requirement
   after go-pathlib releases API an extension needs. Their tags have the form
-  `extensions/<name>/vX.Y.Z`. Never create them either. Each module holds a
+  `extensions/<name>/vX.Y.Z`. Never create them either. The maintainer
+  releases each module on its own with `just release <module> <version>`,
+  which tags only that module. Each module holds a
   copy of `LICENSE`, because the zip of a module holds only the files of its
   directory.
 - `go test ./...` in the root skips the extension modules. `just test`,
