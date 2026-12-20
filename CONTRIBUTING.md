@@ -100,7 +100,7 @@ package of go-errkit.
 | Part | In pathlib |
 | --- | --- |
 | Error kind type | `ErrorKind`, with the root error kind `ErrPathlib` |
-| Error kinds | the `Err*` values in `core_error_kinds.go`, `integration_error_kinds.go`, `fs_error_kinds.go`, and `io_error_kinds.go` |
+| Error kinds | the `Err*` values in `core_error_kinds.go`, `integration_error_kinds.go`, `fs_error_kinds.go`, `io_error_kinds.go`, and `root_error_kinds.go` |
 | `wrapError` | gives a cause an error kind and returns the unexported `wrappedError` |
 | Causes | the cause types `PathError` for most error kinds, `PatternError` below `ErrInvalidPattern`, `NameError` for `ErrInvalidName`, `FileModeError` for `ErrInvalidFileMode`, `OpenModeError` for `ErrInvalidOpenMode`, and `SQLValueError` for `ErrInvalidSQLValue`, the `os` error for `ErrLookup`, and the error of the walk callback or the context for `ErrWalkInterrupted` |
 | Descriptions | `slog.LogValuer` and `json.Marshaler` of `wrappedError` and of each cause type |
@@ -170,8 +170,9 @@ the error.
   `errors.ErrUnsupported` into `ErrNotExist`, `ErrExist`,
   `ErrPermissionDenied`, or `ErrUnsupported`. Any other error keeps
   the error kind of the operation, such as `ErrRead`. A check of the library
-  that finds a missing or an existing path returns the same error kinds with
-  `fs.ErrNotExist` or `fs.ErrExist` as the underlying error, such as
+  that finds a missing or an existing path, or a platform without support,
+  returns the same error kinds with `fs.ErrNotExist`, `fs.ErrExist`, or
+  `errors.ErrUnsupported` as the underlying error, such as
   `wrapErr(ErrNotExist, fs.ErrNotExist, p)`. A creation that finds the path
   created since its check runs the check again, so it returns the same error
   kind, such as `ErrFileExist`. Callers then check pathlib error kinds alone,
@@ -199,7 +200,10 @@ the error.
 2. Document its cause when it differs from `PathError`.
 3. Add it to the tree in the package comment in `core_path.go`, to the tree
    in the README, and to `allKinds` in `core_error_test.go`.
-4. Name it in the doc comment of every function that returns it.
+4. Name it in the doc comment of every function that returns it. Where many
+   functions share a behavior, its doc comment lives on one type, and the
+   functions point to it. The type names the error kinds of that behavior,
+   such as `Owner` for the errors of setting an owner.
 
 Error kinds are part of the API. From v1 on, an error kind is never moved or
 renamed, because its code and its group would change.
