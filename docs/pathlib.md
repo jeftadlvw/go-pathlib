@@ -28,9 +28,11 @@ pathlib                          ErrPathlib
 │  ├─ not_absolute               ErrNotAbsolute
 │  ├─ no_name                    ErrNoName
 │  ├─ name                       ErrInvalidName        (*NameError)
+│  ├─ outside_root               ErrOutsideRoot
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 │  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
+│  ├─ owner                      ErrInvalidOwner
 │  └─ sql_value                  ErrInvalidSQLValue    (*SQLValueError)
 ├─ rel_impossible                ErrRelImpossible
 │  └─ anchor_mismatch            ErrAnchorMismatch
@@ -41,6 +43,7 @@ pathlib                          ErrPathlib
 │  ├─ dir                        ErrDirExist
 │  └─ not_empty_dir              ErrNotEmptyDir
 ├─ permission_denied             ErrPermissionDenied
+├─ root_closed                   ErrRootClosed
 ├─ wrong_type                    ErrWrongType
 │  ├─ not_file                   ErrNotFile
 │  ├─ not_dir                    ErrNotDir
@@ -62,7 +65,9 @@ pathlib                          ErrPathlib
 │  ├─ copy                       ErrCopy
 │  ├─ remove                     ErrRemove
 │  ├─ set_mode                   ErrSetMode
-│  └─ set_times                  ErrSetTimes
+│  ├─ set_times                  ErrSetTimes
+│  ├─ set_owner                  ErrSetOwner
+│  └─ close                      ErrClose
 └─ walk_interrupted              ErrWalkInterrupted
 ```
 
@@ -130,6 +135,7 @@ missing.txt
 - [func AppendString\(path \*Path, data string\) \(int, error\)](<#AppendString>)
 - [func Copy\(source, destination \*Path\) error](<#Copy>)
 - [func CopyFromFS\(fsys fs.FS, destination \*Path\) error](<#CopyFromFS>)
+- [func CopyWithOptions\(source, destination \*Path, options CopyOptions\) error](<#CopyWithOptions>)
 - [func CreateFile\(path \*Path\) error](<#CreateFile>)
 - [func CreateFileWithOptions\(path \*Path, options FileOptions\) \(bool, error\)](<#CreateFileWithOptions>)
 - [func CreateHardLink\(target, linkPath \*Path\) error](<#CreateHardLink>)
@@ -141,6 +147,7 @@ missing.txt
 - [func MkDir\(path \*Path\) error](<#MkDir>)
 - [func MkDirWithOptions\(path \*Path, options DirOptions\) \(bool, error\)](<#MkDirWithOptions>)
 - [func Move\(source, destination \*Path\) error](<#Move>)
+- [func MoveWithOptions\(source, destination \*Path, options MoveOptions\) error](<#MoveWithOptions>)
 - [func OpenFile\(path \*Path\) \(\*os.File, error\)](<#OpenFile>)
 - [func OpenFileWithOptions\(path \*Path, options OpenOptions\) \(\*os.File, error\)](<#OpenFileWithOptions>)
 - [func ReadFile\(path \*Path\) \(\[\]byte, error\)](<#ReadFile>)
@@ -149,15 +156,31 @@ missing.txt
 - [func RemoveAll\(path \*Path\) error](<#RemoveAll>)
 - [func RemoveWithOptions\(path \*Path, options RemoveOptions\) error](<#RemoveWithOptions>)
 - [func Rename\(source \*Path, name string\) error](<#Rename>)
+- [func SetGroup\(path \*Path, gid int\) error](<#SetGroup>)
+- [func SetGroupWithOptions\(path \*Path, gid int, options OwnerOptions\) error](<#SetGroupWithOptions>)
 - [func SetMode\(path \*Path, mode FileMode\) error](<#SetMode>)
+- [func SetOwner\(path \*Path, owner Owner\) error](<#SetOwner>)
+- [func SetOwnerWithOptions\(path \*Path, owner Owner, options OwnerOptions\) error](<#SetOwnerWithOptions>)
 - [func SetTimes\(path \*Path, accessTime, modTime time.Time\) error](<#SetTimes>)
+- [func SetUser\(path \*Path, uid int\) error](<#SetUser>)
+- [func SetUserWithOptions\(path \*Path, uid int, options OwnerOptions\) error](<#SetUserWithOptions>)
 - [func WriteBytes\(path \*Path, data \[\]byte\) \(int, error\)](<#WriteBytes>)
 - [func WriteBytesWithOptions\(path \*Path, data \[\]byte, options FileOptions\) \(int, error\)](<#WriteBytesWithOptions>)
 - [func WriteString\(path \*Path, data string\) \(int, error\)](<#WriteString>)
 - [func WriteStringWithOptions\(path \*Path, data string, options FileOptions\) \(int, error\)](<#WriteStringWithOptions>)
+- [type Boundary](<#Boundary>)
+  - [func NewBoundary\(base \*Path\) \*Boundary](<#NewBoundary>)
+  - [func \(b \*Boundary\) Contains\(path \*Path, opts ...CompareOption\) bool](<#Boundary.Contains>)
+  - [func \(b \*Boundary\) HostPath\(name \*Path\) \(\*Path, error\)](<#Boundary.HostPath>)
+  - [func \(b \*Boundary\) Join\(names ...\*Path\) \(\*Path, error\)](<#Boundary.Join>)
+  - [func \(b \*Boundary\) JoinStrings\(names ...string\) \(\*Path, error\)](<#Boundary.JoinStrings>)
+  - [func \(b \*Boundary\) Path\(\) \*Path](<#Boundary.Path>)
+  - [func \(b \*Boundary\) Rel\(path \*Path, opts ...CompareOption\) \(\*Path, error\)](<#Boundary.Rel>)
 - [type CompareOption](<#CompareOption>)
   - [func \(o CompareOption\) String\(\) string](<#CompareOption.String>)
   - [func \(o CompareOption\) Valid\(\) bool](<#CompareOption.Valid>)
+- [type CopyOptions](<#CopyOptions>)
+  - [func DefaultCopyOptions\(\) CopyOptions](<#DefaultCopyOptions>)
 - [type DirOptions](<#DirOptions>)
   - [func DefaultDirOptions\(\) DirOptions](<#DefaultDirOptions>)
 - [type DisposeFunc](<#DisposeFunc>)
@@ -171,6 +194,7 @@ missing.txt
   - [func \(fi \*FileInfo\) ModTime\(\) time.Time](<#FileInfo.ModTime>)
   - [func \(fi \*FileInfo\) Mode\(\) FileMode](<#FileInfo.Mode>)
   - [func \(fi \*FileInfo\) Name\(\) string](<#FileInfo.Name>)
+  - [func \(fi \*FileInfo\) Owner\(\) \(Owner, bool\)](<#FileInfo.Owner>)
   - [func \(fi \*FileInfo\) SameFile\(other \*FileInfo\) bool](<#FileInfo.SameFile>)
   - [func \(fi \*FileInfo\) Size\(\) int64](<#FileInfo.Size>)
   - [func \(fi \*FileInfo\) Sys\(\) any](<#FileInfo.Sys>)
@@ -199,6 +223,8 @@ missing.txt
   - [func DefaultGlobOptions\(\) GlobOptions](<#DefaultGlobOptions>)
 - [type ListOptions](<#ListOptions>)
   - [func DefaultListOptions\(\) ListOptions](<#DefaultListOptions>)
+- [type MoveOptions](<#MoveOptions>)
+  - [func DefaultMoveOptions\(\) MoveOptions](<#DefaultMoveOptions>)
 - [type NameError](<#NameError>)
   - [func \(e \*NameError\) Error\(\) string](<#NameError.Error>)
   - [func \(e \*NameError\) LogValue\(\) slog.Value](<#NameError.LogValue>)
@@ -216,6 +242,12 @@ missing.txt
   - [func \(e \*OpenModeError\) Paths\(\) \[\]Path](<#OpenModeError.Paths>)
 - [type OpenOptions](<#OpenOptions>)
   - [func DefaultOpenOptions\(\) OpenOptions](<#DefaultOpenOptions>)
+- [type Owner](<#Owner>)
+- [type OwnerOptions](<#OwnerOptions>)
+  - [func DefaultOwnerOptions\(\) OwnerOptions](<#DefaultOwnerOptions>)
+- [type OwnerType](<#OwnerType>)
+  - [func \(t OwnerType\) String\(\) string](<#OwnerType.String>)
+  - [func \(t OwnerType\) Valid\(\) bool](<#OwnerType.Valid>)
 - [type Path](<#Path>)
   - [func NewCache\(\) \(\*Path, error\)](<#NewCache>)
   - [func NewConfig\(\) \(\*Path, error\)](<#NewConfig>)
@@ -320,6 +352,92 @@ missing.txt
   - [func \(e \*PatternError\) Unwrap\(\) error](<#PatternError.Unwrap>)
 - [type RemoveOptions](<#RemoveOptions>)
   - [func DefaultRemoveOptions\(\) RemoveOptions](<#DefaultRemoveOptions>)
+- [type Root](<#Root>)
+  - [func OpenRoot\(path \*Path\) \(\*Root, error\)](<#OpenRoot>)
+  - [func \(r \*Root\) AppendBytes\(name \*Path, data \[\]byte\) \(int, error\)](<#Root.AppendBytes>)
+  - [func \(r \*Root\) AppendString\(name \*Path, data string\) \(int, error\)](<#Root.AppendString>)
+  - [func \(r \*Root\) Boundary\(\) \*Boundary](<#Root.Boundary>)
+  - [func \(r \*Root\) Close\(\) error](<#Root.Close>)
+  - [func \(r \*Root\) Contains\(path \*Path, opts ...CompareOption\) bool](<#Root.Contains>)
+  - [func \(r \*Root\) Copy\(source, destination \*Path\) error](<#Root.Copy>)
+  - [func \(r \*Root\) CopyFromFS\(fsys fs.FS, destination \*Path\) error](<#Root.CopyFromFS>)
+  - [func \(r \*Root\) CopyWithOptions\(source, destination \*Path, options CopyOptions\) error](<#Root.CopyWithOptions>)
+  - [func \(r \*Root\) CreateFile\(name \*Path\) error](<#Root.CreateFile>)
+  - [func \(r \*Root\) CreateFileWithOptions\(name \*Path, options FileOptions\) \(bool, error\)](<#Root.CreateFileWithOptions>)
+  - [func \(r \*Root\) CreateHardLink\(target, linkName \*Path\) error](<#Root.CreateHardLink>)
+  - [func \(r \*Root\) CreateSymlink\(symlinkTarget, symlinkName \*Path\) error](<#Root.CreateSymlink>)
+  - [func \(r \*Root\) CreateTempDir\(\) \(\*Path, DisposeFunc, error\)](<#Root.CreateTempDir>)
+  - [func \(r \*Root\) CreateTempDirWithOptions\(options TempPathOptions\) \(\*Path, DisposeFunc, error\)](<#Root.CreateTempDirWithOptions>)
+  - [func \(r \*Root\) CreateTempFile\(\) \(\*Path, DisposeFunc, error\)](<#Root.CreateTempFile>)
+  - [func \(r \*Root\) CreateTempFileWithOptions\(options TempPathOptions\) \(\*Path, DisposeFunc, error\)](<#Root.CreateTempFileWithOptions>)
+  - [func \(r \*Root\) EqualsFS\(name, other \*Path\) bool](<#Root.EqualsFS>)
+  - [func \(r \*Root\) Exists\(name \*Path\) bool](<#Root.Exists>)
+  - [func \(r \*Root\) FS\(\) fs.FS](<#Root.FS>)
+  - [func \(r \*Root\) Glob\(dir \*Path, pattern string\) \(\[\]\*Path, error\)](<#Root.Glob>)
+  - [func \(r \*Root\) GlobContext\(ctx context.Context, dir \*Path, pattern string\) \(\[\]\*Path, error\)](<#Root.GlobContext>)
+  - [func \(r \*Root\) GlobSeq\(dir \*Path, pattern string\) iter.Seq2\[\*Path, error\]](<#Root.GlobSeq>)
+  - [func \(r \*Root\) GlobSeqContext\(ctx context.Context, dir \*Path, pattern string\) iter.Seq2\[\*Path, error\]](<#Root.GlobSeqContext>)
+  - [func \(r \*Root\) GlobSeqWithOptions\(dir \*Path, pattern string, options GlobOptions\) iter.Seq2\[\*Path, error\]](<#Root.GlobSeqWithOptions>)
+  - [func \(r \*Root\) GlobSeqWithOptionsContext\(ctx context.Context, dir \*Path, pattern string, options GlobOptions\) iter.Seq2\[\*Path, error\]](<#Root.GlobSeqWithOptionsContext>)
+  - [func \(r \*Root\) GlobWithOptions\(dir \*Path, pattern string, options GlobOptions\) \(\[\]\*Path, error\)](<#Root.GlobWithOptions>)
+  - [func \(r \*Root\) GlobWithOptionsContext\(ctx context.Context, dir \*Path, pattern string, options GlobOptions\) \(\[\]\*Path, error\)](<#Root.GlobWithOptionsContext>)
+  - [func \(r \*Root\) HardLinkTo\(name, linkName \*Path\) error](<#Root.HardLinkTo>)
+  - [func \(r \*Root\) HasGlobMatch\(dir \*Path, pattern string\) bool](<#Root.HasGlobMatch>)
+  - [func \(r \*Root\) HasGlobMatchE\(dir \*Path, pattern string\) \(bool, error\)](<#Root.HasGlobMatchE>)
+  - [func \(r \*Root\) HostPath\(name \*Path\) \(\*Path, error\)](<#Root.HostPath>)
+  - [func \(r \*Root\) IsBlockDevice\(name \*Path\) bool](<#Root.IsBlockDevice>)
+  - [func \(r \*Root\) IsCharDevice\(name \*Path\) bool](<#Root.IsCharDevice>)
+  - [func \(r \*Root\) IsDir\(name \*Path\) bool](<#Root.IsDir>)
+  - [func \(r \*Root\) IsEmptyDir\(name \*Path\) bool](<#Root.IsEmptyDir>)
+  - [func \(r \*Root\) IsFIFO\(name \*Path\) bool](<#Root.IsFIFO>)
+  - [func \(r \*Root\) IsFile\(name \*Path\) bool](<#Root.IsFile>)
+  - [func \(r \*Root\) IsOnCaseSensitiveFS\(name \*Path\) bool](<#Root.IsOnCaseSensitiveFS>)
+  - [func \(r \*Root\) IsSocket\(name \*Path\) bool](<#Root.IsSocket>)
+  - [func \(r \*Root\) IsSymlink\(name \*Path\) bool](<#Root.IsSymlink>)
+  - [func \(r \*Root\) Join\(names ...\*Path\) \(\*Path, error\)](<#Root.Join>)
+  - [func \(r \*Root\) JoinStrings\(names ...string\) \(\*Path, error\)](<#Root.JoinStrings>)
+  - [func \(r \*Root\) LExists\(name \*Path\) bool](<#Root.LExists>)
+  - [func \(r \*Root\) List\(dir \*Path, options ListOptions\) \(\[\]\*Path, error\)](<#Root.List>)
+  - [func \(r \*Root\) ListDirs\(dir \*Path, recursive bool\) \(\[\]\*Path, error\)](<#Root.ListDirs>)
+  - [func \(r \*Root\) ListFiles\(dir \*Path, recursive bool\) \(\[\]\*Path, error\)](<#Root.ListFiles>)
+  - [func \(r \*Root\) Lstat\(name \*Path\) \(\*FileInfo, error\)](<#Root.Lstat>)
+  - [func \(r \*Root\) MkDir\(name \*Path\) error](<#Root.MkDir>)
+  - [func \(r \*Root\) MkDirWithOptions\(name \*Path, options DirOptions\) \(bool, error\)](<#Root.MkDirWithOptions>)
+  - [func \(r \*Root\) Move\(source, destination \*Path\) error](<#Root.Move>)
+  - [func \(r \*Root\) MoveWithOptions\(source, destination \*Path, options MoveOptions\) error](<#Root.MoveWithOptions>)
+  - [func \(r \*Root\) OpenFile\(name \*Path\) \(\*os.File, error\)](<#Root.OpenFile>)
+  - [func \(r \*Root\) OpenFileWithOptions\(name \*Path, options OpenOptions\) \(\*os.File, error\)](<#Root.OpenFileWithOptions>)
+  - [func \(r \*Root\) OpenRoot\(name \*Path\) \(\*Root, error\)](<#Root.OpenRoot>)
+  - [func \(r \*Root\) Path\(\) \*Path](<#Root.Path>)
+  - [func \(r \*Root\) ReadFile\(name \*Path\) \(\[\]byte, error\)](<#Root.ReadFile>)
+  - [func \(r \*Root\) ReadFileToString\(name \*Path\) \(string, error\)](<#Root.ReadFileToString>)
+  - [func \(r \*Root\) ReadSymlinkTarget\(name \*Path\) \(\*Path, error\)](<#Root.ReadSymlinkTarget>)
+  - [func \(r \*Root\) Rel\(path \*Path, opts ...CompareOption\) \(\*Path, error\)](<#Root.Rel>)
+  - [func \(r \*Root\) Remove\(name \*Path\) error](<#Root.Remove>)
+  - [func \(r \*Root\) RemoveAll\(name \*Path\) error](<#Root.RemoveAll>)
+  - [func \(r \*Root\) RemoveWithOptions\(name \*Path, options RemoveOptions\) error](<#Root.RemoveWithOptions>)
+  - [func \(r \*Root\) Rename\(source \*Path, name string\) error](<#Root.Rename>)
+  - [func \(r \*Root\) Resolve\(name \*Path\) \(\*Path, error\)](<#Root.Resolve>)
+  - [func \(r \*Root\) SetGroup\(name \*Path, gid int\) error](<#Root.SetGroup>)
+  - [func \(r \*Root\) SetGroupWithOptions\(name \*Path, gid int, options OwnerOptions\) error](<#Root.SetGroupWithOptions>)
+  - [func \(r \*Root\) SetMode\(name \*Path, mode FileMode\) error](<#Root.SetMode>)
+  - [func \(r \*Root\) SetOwner\(name \*Path, owner Owner\) error](<#Root.SetOwner>)
+  - [func \(r \*Root\) SetOwnerWithOptions\(name \*Path, owner Owner, options OwnerOptions\) error](<#Root.SetOwnerWithOptions>)
+  - [func \(r \*Root\) SetTimes\(name \*Path, accessTime, modTime time.Time\) error](<#Root.SetTimes>)
+  - [func \(r \*Root\) SetUser\(name \*Path, uid int\) error](<#Root.SetUser>)
+  - [func \(r \*Root\) SetUserWithOptions\(name \*Path, uid int, options OwnerOptions\) error](<#Root.SetUserWithOptions>)
+  - [func \(r \*Root\) Stat\(name \*Path\) \(\*FileInfo, error\)](<#Root.Stat>)
+  - [func \(r \*Root\) SymlinkTo\(name, linkName \*Path\) error](<#Root.SymlinkTo>)
+  - [func \(r \*Root\) Walk\(dir \*Path, walkFunc WalkFunc\) error](<#Root.Walk>)
+  - [func \(r \*Root\) WalkContext\(ctx context.Context, dir \*Path, walkFunc WalkFunc\) error](<#Root.WalkContext>)
+  - [func \(r \*Root\) WalkR\(dir \*Path, walkFunc WalkRFunc\) error](<#Root.WalkR>)
+  - [func \(r \*Root\) WalkRContext\(ctx context.Context, dir \*Path, walkFunc WalkRFunc\) error](<#Root.WalkRContext>)
+  - [func \(r \*Root\) WalkSeq\(dir \*Path\) iter.Seq2\[\*Path, error\]](<#Root.WalkSeq>)
+  - [func \(r \*Root\) WalkSeqContext\(ctx context.Context, dir \*Path\) iter.Seq2\[\*Path, error\]](<#Root.WalkSeqContext>)
+  - [func \(r \*Root\) WriteBytes\(name \*Path, data \[\]byte\) \(int, error\)](<#Root.WriteBytes>)
+  - [func \(r \*Root\) WriteBytesWithOptions\(name \*Path, data \[\]byte, options FileOptions\) \(int, error\)](<#Root.WriteBytesWithOptions>)
+  - [func \(r \*Root\) WriteString\(name \*Path, data string\) \(int, error\)](<#Root.WriteString>)
+  - [func \(r \*Root\) WriteStringWithOptions\(name \*Path, data string, options FileOptions\) \(int, error\)](<#Root.WriteStringWithOptions>)
 - [type SQLValueError](<#SQLValueError>)
   - [func \(e \*SQLValueError\) Error\(\) string](<#SQLValueError.Error>)
   - [func \(e \*SQLValueError\) LogValue\(\) slog.Value](<#SQLValueError.LogValue>)
@@ -435,6 +553,13 @@ var (
     // *[NameError].
     ErrInvalidName = defineError(ErrInvalid, "name", "invalid name")
 
+    // ErrOutsideRoot is returned when a name leads outside the base path of
+    // a [Boundary] or the directory of an open root, such as "../a", an
+    // absolute path, or a symlink to a path outside. It is a member of the
+    // ErrInvalid group. The paths are the name and the base path or the
+    // directory, in this order.
+    ErrOutsideRoot = defineError(ErrInvalid, "outside_root", "name leads outside the root")
+
     // ErrRelImpossible is returned when one path cannot be made relative to
     // another. Match it with errors.Is to catch every error kind below.
     ErrRelImpossible = defineError(ErrPathlib, "rel_impossible", "cannot make path relative to the other")
@@ -461,7 +586,7 @@ var (
 
 <a name="ErrInvalidFilter"></a>Error kinds returned by the fs group. Their cause is a \*[PathError](<#PathError>), unless an error kind names another, and the error of the operating system is kept as the underlying error of the PathError.
 
-A failed call to the operating system returns the most specific error kind the library knows. An error matching \[fs.ErrNotExist\], \[fs.ErrExist\], or \[fs.ErrPermission\] returns ErrNotExist, ErrExist, or ErrPermissionDenied. A missing parent directory of a created path returns ErrParentNotExist. Any other error returns the error kind of the operation, which is a member of the [ErrOperation](<#ErrPathlib>) group.
+A failed call to the operating system returns the most specific error kind the library knows. An error matching \[fs.ErrNotExist\], \[fs.ErrExist\], \[fs.ErrPermission\], or [errors.ErrUnsupported](<https://pkg.go.dev/errors/#ErrUnsupported>) returns ErrNotExist, ErrExist, ErrPermissionDenied, or ErrUnsupported. A missing parent directory of a created path returns ErrParentNotExist. Any other error returns the error kind of the operation, which is a member of the [ErrOperation](<#ErrPathlib>) group.
 
 ```go
 var (
@@ -474,6 +599,13 @@ var (
     // the mode of [SetMode]. It is a member of the ErrInvalid group. Its cause
     // is a *[FileModeError].
     ErrInvalidFileMode = defineError(ErrInvalid, "file_mode", "file mode has bits outside ModePerm and ModeSpecial")
+
+    // ErrInvalidOwner is returned when an owner passed to the library is
+    // rejected. This is a user or group ID outside 0 to 4294967294, an unknown
+    // [OwnerType], or a CustomOwner of [FileOptions], [DirOptions], or
+    // [OpenOptions] other than the zero value without [OwnerCustom]. It is a
+    // member of the ErrInvalid group.
+    ErrInvalidOwner = defineError(ErrInvalid, "owner", "invalid owner")
 
     // ErrNotExist is returned when a required path does not exist, whether a
     // check of the library or the operating system found it. Match it with
@@ -543,8 +675,9 @@ var (
 
     // ErrUnsupported is returned when the filesystem or the operating system
     // does not support an operation, such as a hard link on a filesystem
-    // without hard links. The underlying error matches
-    // [errors.ErrUnsupported].
+    // without hard links, a [Root] on js, or the owner of a path on Windows.
+    // Any operation returns it where the operating system reports an error
+    // matching [errors.ErrUnsupported], and the underlying error matches it.
     ErrUnsupported = defineError(ErrPathlib, "unsupported", "operation is not supported")
 
     // ErrStat is returned when a path could not be stat'ed. It is a member of
@@ -588,11 +721,15 @@ var (
     // path could not be changed. It is a member of the ErrOperation group.
     ErrSetTimes = defineError(ErrOperation, "set_times", "could not set times")
 
+    // ErrSetOwner is returned when the user or group ID of a path could not
+    // be changed. It is a member of the ErrOperation group.
+    ErrSetOwner = defineError(ErrOperation, "set_owner", "could not set owner")
+
     // ErrWalkInterrupted is returned when an error of the walk callback or a
     // done context interrupts a walk. Its cause is that error, unchanged, so
     // [errors.Unwrap] returns it. An error of the callback can hold another
-    // error of the library. errors.Is and [errors.AsType] then search it as well
-    // and return the outermost match, ErrWalkInterrupted, first.
+    // error of the library. errors.Is and [errors.AsType] then search it as
+    // well and return the outermost match, ErrWalkInterrupted, first.
     ErrWalkInterrupted = defineError(ErrPathlib, "walk_interrupted", "walk interrupted")
 )
 ```
@@ -630,6 +767,20 @@ var (
 )
 ```
 
+<a name="ErrRootClosed"></a>Error kinds returned by the root group. Their cause is a \*[PathError](<#PathError>).
+
+```go
+var (
+    // ErrRootClosed is returned when an operation runs on a [Root] that was
+    // closed. The underlying error matches [fs.ErrClosed].
+    ErrRootClosed = defineError(ErrPathlib, "root_closed", "root is closed")
+
+    // ErrClose is returned when a [Root] could not be closed. It is a member
+    // of the [ErrOperation] group.
+    ErrClose = defineError(ErrOperation, "close", "could not close root")
+)
+```
+
 <a name="ErrInvalidSQLValue"></a>Error kinds returned by the integration group.
 
 ```go
@@ -643,7 +794,7 @@ var (
 ```
 
 <a name="AppendBytes"></a>
-## func [AppendBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L185>)
+## func [AppendBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L174>)
 
 ```go
 func AppendBytes(path *Path, data []byte) (int, error)
@@ -656,7 +807,7 @@ A symlink to a file is written through. An existing path that is no file returns
 A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), to open the file [ErrOpen](<#ErrInvalidFilter>), and to write [ErrWrite](<#ErrInvalidOpenMode>).
 
 <a name="AppendString"></a>
-## func [AppendString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L192>)
+## func [AppendString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L181>)
 
 ```go
 func AppendString(path *Path, data string) (int, error)
@@ -667,7 +818,7 @@ AppendString appends data to the file at path, as [AppendBytes](<#AppendBytes>) 
 The errors of AppendBytes apply.
 
 <a name="Copy"></a>
-## func [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L34>)
+## func [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L82>)
 
 ```go
 func Copy(source, destination *Path) error
@@ -682,13 +833,13 @@ A missing source returns [ErrNotExist](<#ErrInvalidFilter>), and a missing paren
 Rebasing a symlink target resolves relative paths against the working directory and returns [ErrLookup](<#ErrPathlib>) if it cannot be determined. On Windows, a source and destination on different volumes return [ErrAnchorMismatch](<#ErrPathlib>).
 
 <a name="CopyFromFS"></a>
-## func [CopyFromFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L141>)
+## func [CopyFromFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L166>)
 
 ```go
 func CopyFromFS(fsys fs.FS, destination *Path) error
 ```
 
-CopyFromFS copies the file system fsys into the directory destination. It wraps [os.CopyFS](<https://pkg.go.dev/os/#CopyFS>). fsys can be any \[fs.FS\], such as an [embed.FS](<https://pkg.go.dev/embed/#FS>), the \[zip.Reader\] of an archive, or the file system of [Path.FS](<#Path.FS>).
+CopyFromFS copies the file system fsys into the directory destination, as [os.CopyFS](<https://pkg.go.dev/os/#CopyFS>) does. fsys can be any \[fs.FS\], such as an [embed.FS](<https://pkg.go.dev/embed/#FS>), the \[zip.Reader\] of an archive, or the file system of [Path.FS](<#Path.FS>).
 
 The parent directory of destination must exist. destination must be missing or an empty directory, as for a directory copied by [Copy](<#Copy>), and a symlink to a directory is followed. Each name of fsys becomes a path below destination with \[filepath.Localize\], so a name that cannot be represented on the platform fails the copy.
 
@@ -696,8 +847,21 @@ Files are created with mode 0o666 and the execute bits of their source, and dire
 
 A missing parent directory of destination returns [ErrParentNotExist](<#ErrInvalidFilter>). An existing non\-directory returns [ErrNotDir](<#ErrInvalidFilter>), a directory with entries returns [ErrNotEmptyDir](<#ErrInvalidFilter>), and any other existing entry returns [ErrExist](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check destination returns [ErrStat](<#ErrInvalidFilter>), [ErrOpen](<#ErrInvalidFilter>), or [ErrReadDir](<#ErrInvalidFilter>), and any other failure of the copy returns [ErrNotExist](<#ErrInvalidFilter>), [ErrExist](<#ErrInvalidFilter>), or [ErrCopy](<#ErrInvalidFilter>). The underlying error of a failed copy names the entry it concerns.
 
+<a name="CopyWithOptions"></a>
+## func [CopyWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L94>)
+
+```go
+func CopyWithOptions(source, destination *Path, options CopyOptions) error
+```
+
+CopyWithOptions copies the entry at source to destination with options, as [Copy](<#Copy>) does.
+
+CopyOptions.PreserveOwner gives every created entry the owner of its source. The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
+The errors of Copy apply.
+
 <a name="CreateFile"></a>
-## func [CreateFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L90>)
+## func [CreateFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L135>)
 
 ```go
 func CreateFile(path *Path) error
@@ -710,7 +874,7 @@ CreateFile never truncates. An existing file returns [ErrFileExist](<#ErrInvalid
 The errors of CreateFileWithOptions apply.
 
 <a name="CreateFileWithOptions"></a>
-## func [CreateFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L110>)
+## func [CreateFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L159>)
 
 ```go
 func CreateFileWithOptions(path *Path, options FileOptions) (bool, error)
@@ -720,10 +884,12 @@ CreateFileWithOptions creates an empty file at path with options and reports whe
 
 An existing file returns [ErrFileExist](<#ErrInvalidFilter>), unless FileOptions.ExistOk accepts it. Then false is returned, and the file is left untouched. With FileOptions.UpdateTimes, its access and modification times are set to the current time, as [SetTimes](<#SetTimes>) does. An existing path that is no file returns [ErrNotFile](<#ErrInvalidFilter>). This includes a broken symlink, whose target is never created.
 
+FileOptions.Owner selects the owner of a created file, as described by [OwnerType](<#OwnerType>). The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
 A FileOptions.CreateMode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), and any other failed update of the times returns [ErrSetTimes](<#ErrInvalidFilter>).
 
 <a name="CreateHardLink"></a>
-## func [CreateHardLink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L283>)
+## func [CreateHardLink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L245>)
 
 ```go
 func CreateHardLink(target, linkPath *Path) error
@@ -805,7 +971,7 @@ true
 </details>
 
 <a name="CreateSymlink"></a>
-## func [CreateSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L236>)
+## func [CreateSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L215>)
 
 ```go
 func CreateSymlink(symlinkTarget, symlinkPath *Path) error
@@ -820,7 +986,7 @@ symlinkTarget may be missing, a file, or a directory, and it may be on another f
 An existing symlinkPath returns [ErrExist](<#ErrInvalidFilter>), and this includes a broken symlink. A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>).
 
 <a name="CreateTempDir"></a>
-## func [CreateTempDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L76>)
+## func [CreateTempDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L77>)
 
 ```go
 func CreateTempDir() (*Path, DisposeFunc, error)
@@ -831,17 +997,17 @@ CreateTempDir creates an empty directory in the temporary directory of the opera
 The errors of CreateTempDirWithOptions apply.
 
 <a name="CreateTempDirWithOptions"></a>
-## func [CreateTempDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L90>)
+## func [CreateTempDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L93>)
 
 ```go
 func CreateTempDirWithOptions(options TempPathOptions) (*Path, DisposeFunc, error)
 ```
 
-CreateTempDirWithOptions creates an empty directory with a unique name in the directory and with the prefix of options. It wraps [os.MkdirTemp](<https://pkg.go.dev/os/#MkdirTemp>).
+CreateTempDirWithOptions creates an empty directory with a unique name in the directory and with the prefix of options, as [os.MkdirTemp](<https://pkg.go.dev/os/#MkdirTemp>) does. The name is built as for [CreateTempFileWithOptions](<#CreateTempFileWithOptions>). The directory is created with mode 0o700, before the umask.
 
 The caller calls the returned [DisposeFunc](<#DisposeFunc>) to remove the directory with its whole tree. It is never nil, and a no\-op if an error is returned.
 
-A missing TempPathOptions.BaseDir returns [ErrNotExist](<#ErrInvalidFilter>), and one that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), both with the base directory as their path.
+A missing TempPathOptions.BaseDir returns [ErrNotExist](<#ErrInvalidFilter>), and one that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), both with the base directory as their path. This includes a prefix with a path separator.
 
 <details><summary>Example</summary>
 <p>
@@ -940,20 +1106,20 @@ true
 </details>
 
 <a name="CreateTempFileWithOptions"></a>
-## func [CreateTempFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L49>)
+## func [CreateTempFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L52>)
 
 ```go
 func CreateTempFileWithOptions(options TempPathOptions) (*Path, DisposeFunc, error)
 ```
 
-CreateTempFileWithOptions creates an empty file with a unique name in the directory and with the prefix of options. It wraps [os.CreateTemp](<https://pkg.go.dev/os/#CreateTemp>).
+CreateTempFileWithOptions creates an empty file with a unique name in the directory and with the prefix of options, as [os.CreateTemp](<https://pkg.go.dev/os/#CreateTemp>) does. The name is the prefix with a random number in place of its last "\*", or after the prefix if it has none. The file is created with mode 0o600, before the umask.
 
 The caller calls the returned [DisposeFunc](<#DisposeFunc>) to remove the file. It is never nil, and a no\-op if an error is returned.
 
-A missing TempPathOptions.BaseDir returns [ErrNotExist](<#ErrInvalidFilter>), and one that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), both with the base directory as their path.
+A missing TempPathOptions.BaseDir returns [ErrNotExist](<#ErrInvalidFilter>), and one that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), both with the base directory as their path. This includes a prefix with a path separator.
 
 <a name="MkDir"></a>
-## func [MkDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L156>)
+## func [MkDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L167>)
 
 ```go
 func MkDir(path *Path) error
@@ -964,7 +1130,7 @@ MkDir creates a directory at path with [DefaultDirMode](<#DefaultDirMode>). The 
 The errors of [MkDirWithOptions](<#MkDirWithOptions>) apply.
 
 <a name="MkDirWithOptions"></a>
-## func [MkDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L177>)
+## func [MkDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L192>)
 
 ```go
 func MkDirWithOptions(path *Path, options DirOptions) (bool, error)
@@ -974,10 +1140,12 @@ MkDirWithOptions creates a directory at path with options and reports whether it
 
 An existing directory returns [ErrDirExist](<#ErrInvalidFilter>), unless DirOptions.ExistOk accepts it. Then false is returned, and the directory is left untouched. With DirOptions.UpdateTimes, its access and modification times are set to the current time, as [SetTimes](<#SetTimes>) does. An existing path that is no directory returns [ErrNotDir](<#ErrInvalidFilter>). This includes a broken symlink.
 
+DirOptions.Owner selects the owner of every created directory, as described by [OwnerType](<#OwnerType>). The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
 A DirOptions.CreateMode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), any other failed creation returns [ErrCreate](<#ErrInvalidFilter>), and any other failed update of the times returns [ErrSetTimes](<#ErrInvalidFilter>).
 
 <a name="Move"></a>
-## func [Move](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L81>)
+## func [Move](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L119>)
 
 ```go
 func Move(source, destination *Path) error
@@ -991,8 +1159,21 @@ The parent directory of destination must exist. destination must not exist, unle
 
 A missing source returns [ErrNotExist](<#ErrInvalidFilter>), and an existing destination returns [ErrExist](<#ErrInvalidFilter>). Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failure to check a path returns [ErrStat](<#ErrInvalidFilter>). A failed read of a symlink returns [ErrReadSymlink](<#ErrInvalidFilter>). The errors of [Copy](<#Copy>), [Remove](<#Remove>), and [RemoveAll](<#RemoveAll>) apply.
 
+<a name="MoveWithOptions"></a>
+## func [MoveWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L131>)
+
+```go
+func MoveWithOptions(source, destination *Path, options MoveOptions) error
+```
+
+MoveWithOptions moves the entry at source to destination with options, as [Move](<#Move>) does.
+
+MoveOptions.PreserveOwner gives the entries the move creates anew, a symlink and the entries it copies, the owner of their source. The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
+The errors of Move apply.
+
 <a name="OpenFile"></a>
-## func [OpenFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L52>)
+## func [OpenFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L64>)
 
 ```go
 func OpenFile(path *Path) (*os.File, error)
@@ -1005,7 +1186,7 @@ Unlike [os.Create](<https://pkg.go.dev/os/#Create>), OpenFile never truncates a 
 The errors of OpenFileWithOptions apply.
 
 <a name="OpenFileWithOptions"></a>
-## func [OpenFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L67>)
+## func [OpenFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L86>)
 
 ```go
 func OpenFileWithOptions(path *Path, options OpenOptions) (*os.File, error)
@@ -1013,10 +1194,12 @@ func OpenFileWithOptions(path *Path, options OpenOptions) (*os.File, error)
 
 OpenFileWithOptions opens the file at path with options. The caller closes the returned file. Closing does not write the content to the disk. Call \(\*os.File\).Sync before for that.
 
+OpenOptions.Owner selects the owner of a file that OpenOptions.CreateIfNotExists creates, as described by [OwnerType](<#OwnerType>). The file is then created exclusively first and an existing file opened again, so the open knows whether it created the file. A broken symlink then returns [ErrNotExist](<#ErrInvalidFilter>), and its target is never created. The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
 An OpenOptions.CreateMode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>), and an OpenOptions.OpenMode that is no [OpenMode](<#OpenMode>) constant returns [ErrInvalidOpenMode](<#ErrInvalidOpenMode>). A directory returns [ErrNotFile](<#ErrInvalidFilter>). A missing file returns [ErrNotExist](<#ErrInvalidFilter>), or [ErrParentNotExist](<#ErrInvalidFilter>) for a missing parent directory with OpenOptions.CreateIfNotExists. Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to open the file returns [ErrOpen](<#ErrInvalidFilter>), to create it [ErrCreate](<#ErrInvalidFilter>), and to check it [ErrStat](<#ErrInvalidFilter>).
 
 <a name="ReadFile"></a>
-## func [ReadFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L104>)
+## func [ReadFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L94>)
 
 ```go
 func ReadFile(path *Path) ([]byte, error)
@@ -1027,7 +1210,7 @@ ReadFile returns the content of the file at path. It wraps [os.ReadFile](<https:
 A missing file returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure returns [ErrRead](<#ErrInvalidOpenMode>).
 
 <a name="ReadFileToString"></a>
-## func [ReadFileToString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L117>)
+## func [ReadFileToString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L102>)
 
 ```go
 func ReadFileToString(path *Path) (string, error)
@@ -1038,7 +1221,7 @@ ReadFileToString returns the content of the file at path as a string, as [ReadFi
 The errors of ReadFile apply.
 
 <a name="Remove"></a>
-## func [Remove](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L35>)
+## func [Remove](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L34>)
 
 ```go
 func Remove(path *Path) error
@@ -1049,7 +1232,7 @@ Remove removes the file or empty directory at path, as [os.Remove](<https://pkg.
 It removes as [RemoveWithOptions](<#RemoveWithOptions>) does with [DefaultRemoveOptions](<#DefaultRemoveOptions>), and the errors of RemoveWithOptions apply.
 
 <a name="RemoveAll"></a>
-## func [RemoveAll](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L44>)
+## func [RemoveAll](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L43>)
 
 ```go
 func RemoveAll(path *Path) error
@@ -1060,7 +1243,7 @@ RemoveAll removes the entry at path and, for a directory, its whole tree, as [os
 It removes as [RemoveWithOptions](<#RemoveWithOptions>) does with RemoveOptions.MissingOk and RemoveOptions.Recursive set, and the errors of RemoveWithOptions apply.
 
 <a name="RemoveWithOptions"></a>
-## func [RemoveWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L59>)
+## func [RemoveWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L58>)
 
 ```go
 func RemoveWithOptions(path *Path, options RemoveOptions) error
@@ -1073,7 +1256,7 @@ A missing path returns [ErrNotExist](<#ErrInvalidFilter>), unless RemoveOptions.
 Denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), and any other failed removal returns [ErrRemove](<#ErrInvalidFilter>).
 
 <a name="Rename"></a>
-## func [Rename](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L112>)
+## func [Rename](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L137>)
 
 ```go
 func Rename(source *Path, name string) error
@@ -1081,19 +1264,59 @@ func Rename(source *Path, name string) error
 
 Rename moves the entry at source to name in the same directory, as [Move](<#Move>) does. The errors of Move apply.
 
+<a name="SetGroup"></a>
+## func [SetGroup](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L142>)
+
+```go
+func SetGroup(path *Path, gid int) error
+```
+
+SetGroup sets the group ID of path to gid and keeps its user ID, as [SetOwner](<#SetOwner>) does. It wraps [os.Chown](<https://pkg.go.dev/os/#Chown>) and follows symlinks. The errors of SetOwner apply.
+
+<a name="SetGroupWithOptions"></a>
+## func [SetGroupWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L149>)
+
+```go
+func SetGroupWithOptions(path *Path, gid int, options OwnerOptions) error
+```
+
+SetGroupWithOptions sets the group ID of path to gid with options, as [SetGroup](<#SetGroup>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Lchown](<https://pkg.go.dev/os/#Lchown>) and changes a symlink itself. The errors of SetGroup apply.
+
 <a name="SetMode"></a>
-## func [SetMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L49>)
+## func [SetMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L52>)
 
 ```go
 func SetMode(path *Path, mode FileMode) error
 ```
 
-SetMode sets the mode of path to mode. It wraps [os.Chmod](<https://pkg.go.dev/os/#Chmod>) and follows symlinks. The setuid and setgid bits are set reliably.
+SetMode sets the mode of path to mode and follows symlinks on every platform. The setuid and setgid bits are set reliably. An NTFS junction, a link to a directory that exists on Windows alone, counts as no symlink and changes itself.
 
-A mode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure returns [ErrSetMode](<#ErrInvalidFilter>).
+A mode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing path or a broken symlink returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure, such as a loop of symlinks, returns [ErrSetMode](<#ErrInvalidFilter>).
+
+SetMode wraps [os.Chmod](<https://pkg.go.dev/os/#Chmod>). os.Chmod changes a symlink itself on Windows, so on Windows SetMode resolves the symlinks of path first and changes the entry they lead to.
+
+<a name="SetOwner"></a>
+## func [SetOwner](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L114>)
+
+```go
+func SetOwner(path *Path, owner Owner) error
+```
+
+SetOwner sets the user ID of path to owner.UID and its group ID to owner.GID. It wraps [os.Chown](<https://pkg.go.dev/os/#Chown>) and follows symlinks. [SetUser](<#SetUser>) and [SetGroup](<#SetGroup>) set one of the IDs and keep the other. The supported platforms, the privileges, and the errors of setting an owner are described by [Owner](<#Owner>).
+
+A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure returns [ErrSetOwner](<#ErrInvalidFilter>).
+
+<a name="SetOwnerWithOptions"></a>
+## func [SetOwnerWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L121>)
+
+```go
+func SetOwnerWithOptions(path *Path, owner Owner, options OwnerOptions) error
+```
+
+SetOwnerWithOptions sets the user and group IDs of path to owner with options, as [SetOwner](<#SetOwner>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Lchown](<https://pkg.go.dev/os/#Lchown>) and changes a symlink itself. The errors of SetOwner apply.
 
 <a name="SetTimes"></a>
-## func [SetTimes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_times.go#L20>)
+## func [SetTimes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_times.go#L19>)
 
 ```go
 func SetTimes(path *Path, accessTime, modTime time.Time) error
@@ -1105,8 +1328,26 @@ A zero [time.Time](<https://pkg.go.dev/time/#Time>) leaves the corresponding tim
 
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure returns [ErrSetTimes](<#ErrInvalidFilter>).
 
+<a name="SetUser"></a>
+## func [SetUser](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L128>)
+
+```go
+func SetUser(path *Path, uid int) error
+```
+
+SetUser sets the user ID of path to uid and keeps its group ID, as [SetOwner](<#SetOwner>) does. It wraps [os.Chown](<https://pkg.go.dev/os/#Chown>) and follows symlinks. The errors of SetOwner apply.
+
+<a name="SetUserWithOptions"></a>
+## func [SetUserWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L135>)
+
+```go
+func SetUserWithOptions(path *Path, uid int, options OwnerOptions) error
+```
+
+SetUserWithOptions sets the user ID of path to uid with options, as [SetUser](<#SetUser>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Lchown](<https://pkg.go.dev/os/#Lchown>) and changes a symlink itself. The errors of SetUser apply.
+
 <a name="WriteBytes"></a>
-## func [WriteBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L129>)
+## func [WriteBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L114>)
 
 ```go
 func WriteBytes(path *Path, data []byte) (int, error)
@@ -1117,7 +1358,7 @@ WriteBytes writes data to the file at path and returns the number of written byt
 It writes as [WriteBytesWithOptions](<#WriteBytesWithOptions>) does with FileOptions\{ExistOk: true\}, and the errors of WriteBytesWithOptions apply.
 
 <a name="WriteBytesWithOptions"></a>
-## func [WriteBytesWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L161>)
+## func [WriteBytesWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L150>)
 
 ```go
 func WriteBytesWithOptions(path *Path, data []byte, options FileOptions) (int, error)
@@ -1131,10 +1372,12 @@ The file is closed without \(\*os.File\).Sync, as in [os.WriteFile](<https://pkg
 
 A symlink to a file is written through. An existing path that is no file returns [ErrNotFile](<#ErrInvalidFilter>). This includes a broken symlink, whose target is never created.
 
+FileOptions.Owner selects the owner of a created file, as described by [OwnerType](<#OwnerType>). The supported platforms and the errors of setting an owner are described by [Owner](<#Owner>).
+
 A FileOptions.CreateMode with bits outside [ModePerm](<#ModeDir>) and [ModeSpecial](<#ModeDir>) returns [ErrInvalidFileMode](<#ErrInvalidFilter>). A missing parent directory returns [ErrParentNotExist](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), to open the file [ErrOpen](<#ErrInvalidFilter>), and to write [ErrWrite](<#ErrInvalidOpenMode>).
 
 <a name="WriteString"></a>
-## func [WriteString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L136>)
+## func [WriteString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L121>)
 
 ```go
 func WriteString(path *Path, data string) (int, error)
@@ -1145,7 +1388,7 @@ WriteString writes data to the file at path, as [WriteBytes](<#WriteBytes>) does
 The errors of WriteBytes apply.
 
 <a name="WriteStringWithOptions"></a>
-## func [WriteStringWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L169>)
+## func [WriteStringWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L158>)
 
 ```go
 func WriteStringWithOptions(path *Path, data string, options FileOptions) (int, error)
@@ -1154,6 +1397,90 @@ func WriteStringWithOptions(path *Path, data string, options FileOptions) (int, 
 WriteStringWithOptions writes data to the file at path with options, as [WriteBytesWithOptions](<#WriteBytesWithOptions>) does.
 
 The errors of WriteBytesWithOptions apply.
+
+<a name="Boundary"></a>
+## type [Boundary](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L22-L25>)
+
+Boundary scopes names to a base path. A name is relative to the base path. It is in scope if [Path.IsLocal](<#Path.IsLocal>) reports true for it, so it is not absolute, has no Windows anchor, and its ".." parts never lead above the base path.
+
+A Boundary checks names lexically and reads no filesystem, so a symlink below the base path can still lead outside it. A Root of the fs group checks names on the filesystem.
+
+[Boundary.Join](<#Boundary.Join>) and [Boundary.Rel](<#Boundary.Rel>) return names relative to the base path, and [Boundary.HostPath](<#Boundary.HostPath>) joins a name to the base path.
+
+A Boundary is immutable and safe for concurrent use.
+
+```go
+type Boundary struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBoundary"></a>
+### func [NewBoundary](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L29>)
+
+```go
+func NewBoundary(base *Path) *Boundary
+```
+
+NewBoundary returns a Boundary for base. base may be absolute or relative. The filesystem is not read.
+
+<a name="Boundary.Contains"></a>
+### func \(\*Boundary\) [Contains](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L91>)
+
+```go
+func (b *Boundary) Contains(path *Path, opts ...CompareOption) bool
+```
+
+Contains reports whether [Boundary.Rel](<#Boundary.Rel>) accepts path. The base path itself is contained. The options of Boundary.Rel apply.
+
+<a name="Boundary.HostPath"></a>
+### func \(\*Boundary\) [HostPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L98>)
+
+```go
+func (b *Boundary) HostPath(name *Path) (*Path, error)
+```
+
+HostPath returns the base path joined with name. The errors of [Boundary.Join](<#Boundary.Join>) apply.
+
+<a name="Boundary.Join"></a>
+### func \(\*Boundary\) [Join](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L46>)
+
+```go
+func (b *Boundary) Join(names ...*Path) (*Path, error)
+```
+
+Join joins names and returns the result relative to the base path. "." is the base path itself. No names return ".".
+
+An absolute or Windows\-anchored name returns [ErrOutsideRoot](<#ErrPathlib>) with that name, because joining would drop its anchor. A result that leads above the base path, such as "a/../../b", or that [Path.IsLocal](<#Path.IsLocal>) rejects, such as "a/nul", returns ErrOutsideRoot with the result. Both errors also report the base path.
+
+<a name="Boundary.JoinStrings"></a>
+### func \(\*Boundary\) [JoinStrings](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L63>)
+
+```go
+func (b *Boundary) JoinStrings(names ...string) (*Path, error)
+```
+
+JoinStrings joins names given as Posix paths, as [Boundary.Join](<#Boundary.Join>) joins them. [NewPathFromPosix](<#NewPathFromPosix>) parses each name. The errors of Boundary.Join apply.
+
+<a name="Boundary.Path"></a>
+### func \(\*Boundary\) [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L34>)
+
+```go
+func (b *Boundary) Path() *Path
+```
+
+Path returns the base path of the boundary.
+
+<a name="Boundary.Rel"></a>
+### func \(\*Boundary\) [Rel](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_boundary.go#L80>)
+
+```go
+func (b *Boundary) Rel(path *Path, opts ...CompareOption) (*Path, error)
+```
+
+Rel returns path relative to the base path. The comparison is lexical, and the base path itself returns ".". It is case\-sensitive unless opts holds [CaseInsensitive](<#CaseSensitive>), and the result keeps the casing of path.
+
+A path outside the base path returns [ErrOutsideRoot](<#ErrPathlib>) with path and the base path. This includes a path whose relation to the base path depends on the working directory, such as a relative path and an absolute base path, and a result that [Path.IsLocal](<#Path.IsLocal>) rejects.
 
 <a name="CompareOption"></a>
 ## type [CompareOption](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_compare_option.go#L12>)
@@ -1194,8 +1521,35 @@ func (o CompareOption) Valid() bool
 
 Valid reports whether the option is one of the defined CompareOption constants.
 
+<a name="CopyOptions"></a>
+## type [CopyOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L19-L28>)
+
+CopyOptions configures a copy. The zero value copies as [Copy](<#Copy>) does.
+
+```go
+type CopyOptions struct {
+    // PreserveOwner gives every created entry the user and group IDs of its
+    // source. A file gets them on the open file before its content is
+    // copied, and a symlink gets them itself. An existing destination
+    // directory keeps its owner. Every check runs before the first entry is
+    // created, and an entry whose owner the operating system refuses is
+    // removed again. The supported platforms and the errors of setting an
+    // owner are described in the doc of Owner.
+    PreserveOwner bool
+}
+```
+
+<a name="DefaultCopyOptions"></a>
+### func [DefaultCopyOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L47>)
+
+```go
+func DefaultCopyOptions() CopyOptions
+```
+
+DefaultCopyOptions returns the options [Copy](<#Copy>) uses. Created entries get the owner the operating system gives them.
+
 <a name="DirOptions"></a>
-## type [DirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L38-L57>)
+## type [DirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L68-L97>)
 
 DirOptions configures the creation of a directory. The zero value creates a new directory with [DefaultDirMode](<#DefaultDirMode>) in an existing parent directory and refuses an existing one.
 
@@ -1219,17 +1573,27 @@ type DirOptions struct {
 
     // CreateAll creates missing parent directories as well.
     CreateAll bool
+
+    // Owner selects the owner of a created directory, as described in the
+    // doc of OwnerType. With CreateAll, every directory the call creates
+    // gets it. The zero value OwnerDefault keeps the owner the operating
+    // system gives the directory.
+    Owner OwnerType
+
+    // CustomOwner is the owner of a created directory with Owner set to
+    // OwnerCustom. Any other Owner requires the zero value.
+    CustomOwner Owner
 }
 ```
 
 <a name="DefaultDirOptions"></a>
-### func [DefaultDirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L71>)
+### func [DefaultDirOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L114>)
 
 ```go
 func DefaultDirOptions() DirOptions
 ```
 
-DefaultDirOptions returns the options [MkDir](<#MkDir>) uses. They create a new directory with [DefaultDirMode](<#DefaultDirMode>) in an existing parent directory.
+DefaultDirOptions returns the options [MkDir](<#MkDir>) uses. They create a new directory with [DefaultDirMode](<#DefaultDirMode>) and the owner the operating system gives it in an existing parent directory.
 
 <a name="DisposeFunc"></a>
 ## type [DisposeFunc](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L16>)
@@ -1241,6 +1605,78 @@ It is returned next to the path, so the creator alone can remove the path, and t
 ```go
 type DisposeFunc func() error
 ```
+
+<details><summary>Example</summary>
+<p>
+
+A deferred DisposeFunc removes a temporary file when the function returns, also on an early return. A file that is kept is moved away first, and the DisposeFunc then finds nothing to remove. Writing the temporary file in the directory of its final name keeps a half\-written file away from that name.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/jeftadlvw/go-pathlib/pathlib"
+)
+
+func main() {
+	dir, disposeDir, err := pathlib.CreateTempDir()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = disposeDir() }()
+
+	draft, dispose, err := pathlib.CreateTempFileWithOptions(pathlib.TempPathOptions{
+		BaseDir: dir,
+		Prefix:  "report-*.tmp",
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() {
+		err := dispose()
+		if err != nil {
+			fmt.Println(err)
+		}
+	}()
+
+	_, err = pathlib.WriteString(draft, "complete")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	report := dir.JoinStrings("report.txt")
+	err = pathlib.Move(draft, report)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	content, err := pathlib.ReadFileToString(report)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(content)
+	fmt.Println(draft.LExists())
+
+}
+```
+
+#### Output
+
+```
+complete
+false
+```
+
+</p>
+</details>
 
 <a name="ErrorKind"></a>
 ## type [ErrorKind](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error.go#L41-L51>)
@@ -1298,7 +1734,7 @@ func (k *ErrorKind) Unwrap() error
 Unwrap returns the parent error kind, or nil for the root error kind, so [errors.Is](<https://pkg.go.dev/errors/#Is>) matches every ancestor of the error kind.
 
 <a name="FileInfo"></a>
-## type [FileInfo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L25-L28>)
+## type [FileInfo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L27-L30>)
 
 FileInfo describes the filesystem entry at a path, as [Path.Stat](<#Path.Stat>) and [Path.Lstat](<#Path.Lstat>) return it. It implements \[fs.FileInfo\] and wraps the file info of the operating system.
 
@@ -1313,7 +1749,7 @@ type FileInfo struct {
 ```
 
 <a name="FileInfo.IsDir"></a>
-### func \(\*FileInfo\) [IsDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L68>)
+### func \(\*FileInfo\) [IsDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L70>)
 
 ```go
 func (fi *FileInfo) IsDir() bool
@@ -1322,7 +1758,7 @@ func (fi *FileInfo) IsDir() bool
 IsDir reports whether the entry is a directory. It is short for Mode\(\).IsDir\(\).
 
 <a name="FileInfo.ModTime"></a>
-### func \(\*FileInfo\) [ModTime](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L62>)
+### func \(\*FileInfo\) [ModTime](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L64>)
 
 ```go
 func (fi *FileInfo) ModTime() time.Time
@@ -1331,7 +1767,7 @@ func (fi *FileInfo) ModTime() time.Time
 ModTime returns the modification time.
 
 <a name="FileInfo.Mode"></a>
-### func \(\*FileInfo\) [Mode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L57>)
+### func \(\*FileInfo\) [Mode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L59>)
 
 ```go
 func (fi *FileInfo) Mode() FileMode
@@ -1340,7 +1776,7 @@ func (fi *FileInfo) Mode() FileMode
 Mode returns the [FileMode](<#FileMode>) of the entry. On Windows, the permission bits tell writable \(0666\) and read\-only \(0444\) entries apart alone, and a directory adds 0111.
 
 <a name="FileInfo.Name"></a>
-### func \(\*FileInfo\) [Name](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L38>)
+### func \(\*FileInfo\) [Name](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L40>)
 
 ```go
 func (fi *FileInfo) Name() string
@@ -1348,8 +1784,19 @@ func (fi *FileInfo) Name() string
 
 Name returns the base name of the path the file info was read for, as [os.Stat](<https://pkg.go.dev/os/#Stat>) reports it.
 
+<a name="FileInfo.Owner"></a>
+### func \(\*FileInfo\) [Owner](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L97>)
+
+```go
+func (fi *FileInfo) Owner() (Owner, bool)
+```
+
+Owner returns the user and group IDs of the entry and reports whether the platform provides them. It reads the fields Uid and Gid of the data of [FileInfo.Sys](<#FileInfo.Sys>), such as a \*syscall.Stat\_t.
+
+Unix and js provide the IDs. Windows, Plan 9, and wasip1 provide no numeric IDs, and Owner returns false there.
+
 <a name="FileInfo.SameFile"></a>
-### func \(\*FileInfo\) [SameFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L81>)
+### func \(\*FileInfo\) [SameFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L83>)
 
 ```go
 func (fi *FileInfo) SameFile(other *FileInfo) bool
@@ -1358,7 +1805,7 @@ func (fi *FileInfo) SameFile(other *FileInfo) bool
 SameFile reports whether this FileInfo and other describe the same file, as [os.SameFile](<https://pkg.go.dev/os/#SameFile>) does. A nil other describes no file.
 
 <a name="FileInfo.Size"></a>
-### func \(\*FileInfo\) [Size](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L46>)
+### func \(\*FileInfo\) [Size](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L48>)
 
 ```go
 func (fi *FileInfo) Size() int64
@@ -1367,7 +1814,7 @@ func (fi *FileInfo) Size() int64
 Size returns the length in bytes of a regular file. It returns 0 for every other type, such as a directory, a symlink, or a device, whose size the platforms report differently. Unix reports the storage of a directory and the length of the target of a symlink, for example, and Windows reports 0.
 
 <a name="FileInfo.Sys"></a>
-### func \(\*FileInfo\) [Sys](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L75>)
+### func \(\*FileInfo\) [Sys](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_info.go#L77>)
 
 ```go
 func (fi *FileInfo) Sys() any
@@ -1395,7 +1842,7 @@ type FileMode = fs.FileMode
 ```
 
 <a name="DefaultDirMode"></a>
-### func [DefaultDirMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L39>)
+### func [DefaultDirMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L35>)
 
 ```go
 func DefaultDirMode() FileMode
@@ -1404,7 +1851,7 @@ func DefaultDirMode() FileMode
 DefaultDirMode returns the default mode of a directory. It is 0o755 \(rwxr\-xr\-x\) on Unix and 0o777 on Windows, which applies 0o777 to every directory. On Unix, the umask of the process removes bits from it when a directory is created.
 
 <a name="DefaultFileMode"></a>
-### func [DefaultFileMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L31>)
+### func [DefaultFileMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_permission.go#L27>)
 
 ```go
 func DefaultFileMode() FileMode
@@ -1478,7 +1925,7 @@ func (e *FileModeError) Paths() []Path
 Paths returns a copy of the paths the error concerns. It may be empty.
 
 <a name="FileOptions"></a>
-## type [FileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L15-L33>)
+## type [FileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L36-L63>)
 
 FileOptions configures the creation of a file. The zero value creates a new file with [DefaultFileMode](<#DefaultFileMode>) and refuses an existing one.
 
@@ -1501,17 +1948,26 @@ type FileOptions struct {
     // for [os.OpenFile], so a umask of 0o077 creates 0o644 as 0o600.
     // [SetMode] sets an exact mode.
     CreateMode FileMode
+
+    // Owner selects the owner of a created file, as described in the doc of
+    // OwnerType. The zero value OwnerDefault keeps the owner the operating
+    // system gives the file.
+    Owner OwnerType
+
+    // CustomOwner is the owner of a created file with Owner set to
+    // OwnerCustom. Any other Owner requires the zero value.
+    CustomOwner Owner
 }
 ```
 
 <a name="DefaultFileOptions"></a>
-### func [DefaultFileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L61>)
+### func [DefaultFileOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L101>)
 
 ```go
 func DefaultFileOptions() FileOptions
 ```
 
-DefaultFileOptions returns the options [CreateFile](<#CreateFile>) uses. They create a new file with [DefaultFileMode](<#DefaultFileMode>).
+DefaultFileOptions returns the options [CreateFile](<#CreateFile>) uses. They create a new file with [DefaultFileMode](<#DefaultFileMode>) and the owner the operating system gives it.
 
 <a name="FilterFunc"></a>
 ## type [FilterFunc](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L16>)
@@ -1731,6 +2187,36 @@ func DefaultListOptions() ListOptions
 
 DefaultListOptions returns the options of a listing of the direct entries of a directory with [DefaultGlobOptions](<#DefaultGlobOptions>).
 
+<a name="MoveOptions"></a>
+## type [MoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L31-L43>)
+
+MoveOptions configures a move. The zero value moves as [Move](<#Move>) does.
+
+```go
+type MoveOptions struct {
+    // PreserveOwner gives the entries a move creates anew the user and group
+    // IDs of their source, as PreserveOwner of CopyOptions does. These are a
+    // symlink, which is created anew with its target, and the entries copied
+    // where the filesystem cannot give the new name, such as across
+    // filesystems. A renamed directory and a hard linked file keep their
+    // owner without it.
+    //
+    // A move that creates no entry anew ignores it, also on a platform without
+    // owners. The supported platforms and the errors of setting an owner are
+    // described in the doc of Owner.
+    PreserveOwner bool
+}
+```
+
+<a name="DefaultMoveOptions"></a>
+### func [DefaultMoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_copymove.go#L55>)
+
+```go
+func DefaultMoveOptions() MoveOptions
+```
+
+DefaultMoveOptions returns the options [Move](<#Move>) uses. Entries the move creates anew get the owner the operating system gives them.
+
 <a name="NameError"></a>
 ## type [NameError](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_error_name.go#L24-L30>)
 
@@ -1921,7 +2407,7 @@ func (e *OpenModeError) Paths() []Path
 Paths returns a copy of the paths the error concerns. It may be empty.
 
 <a name="OpenOptions"></a>
-## type [OpenOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L17-L29>)
+## type [OpenOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L17-L39>)
 
 OpenOptions configures the opening of a file. The zero value opens an existing file for reading alone and creates no file.
 
@@ -1938,20 +2424,125 @@ type OpenOptions struct {
 
     // OpenMode is the mode the file is opened in. The zero value is OpenRead.
     OpenMode OpenMode
+
+    // Owner selects the owner of a file that CreateIfNotExists creates, as
+    // described in the doc of OwnerType. The zero value OwnerDefault keeps the
+    // owner the operating system gives the file. OwnerProcess and OwnerCustom
+    // never create the target of a broken symlink.
+    Owner OwnerType
+
+    // CustomOwner is the owner of a created file with Owner set to
+    // OwnerCustom. Any other Owner requires the zero value.
+    CustomOwner Owner
 }
 ```
 
 <a name="DefaultOpenOptions"></a>
-### func [DefaultOpenOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L34>)
+### func [DefaultOpenOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/io.go#L44>)
 
 ```go
 func DefaultOpenOptions() OpenOptions
 ```
 
-DefaultOpenOptions returns the options [OpenFile](<#OpenFile>) uses. They open a file with [OpenReadWrite](<#OpenRead>), which keeps its content, and create a missing one with mode 0o644.
+DefaultOpenOptions returns the options [OpenFile](<#OpenFile>) uses. They open a file with [OpenReadWrite](<#OpenRead>), which keeps its content, and create a missing one with mode 0o644 and the owner the operating system gives it.
+
+<a name="Owner"></a>
+## type [Owner](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L69-L75>)
+
+Owner holds the user and group IDs of a filesystem entry, as Unix stores them. [FileInfo.Owner](<#FileInfo.Owner>) reads them, and [SetOwner](<#SetOwner>), [SetUser](<#SetUser>), and [SetGroup](<#SetGroup>) set them. [OwnerType](<#OwnerType>) and the PreserveOwner option of [CopyOptions](<#CopyOptions>) and [MoveOptions](<#MoveOptions>) give them to entries the library creates. The zero value is the superuser root and its group. The rules below apply wherever the library sets an owner.
+
+Setting an owner is supported on Unix, such as Linux and macOS, and on js outside a [Root](<#Root>). Windows, Plan 9, and wasip1 keep no numeric IDs, and every call that would set an owner there returns [ErrUnsupported](<#ErrInvalidFilter>).
+
+An ID is a number from 0 to 4294967294, and any other ID returns [ErrInvalidOwner](<#ErrInvalidFilter>). Changing the user ID needs the privilege of the superuser, such as the capability CAP\_CHOWN on Linux. Without it, a process may set the group ID to a group it is a member of. An owner the process may not set returns [ErrPermissionDenied](<#ErrInvalidFilter>), and any other failure to set an owner returns [ErrSetOwner](<#ErrInvalidFilter>).
+
+Unix clears the setuid and setgid bits of a file whose owner changes. The library sets them again on the entries it creates, and [SetMode](<#SetMode>) sets them after SetOwner. Some filesystems, such as FAT32 and exFAT, keep no owner, and macOS ignores the owner on volumes with ownership turned off.
+
+```go
+type Owner struct {
+    // UID is the user ID.
+    UID int
+
+    // GID is the group ID.
+    GID int
+}
+```
+
+<a name="OwnerOptions"></a>
+## type [OwnerOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L79-L85>)
+
+OwnerOptions configures the change of the owner of a path. The zero value follows symlinks.
+
+```go
+type OwnerOptions struct {
+    // NoFollowSymlink, when true, changes the owner of a symlink itself, as
+    // os.Lchown does. When false, the zero value, the owner of the entry the
+    // symlink points to changes, as os.Chown does. Symlinks among the parent
+    // directories of the path are followed either way.
+    NoFollowSymlink bool
+}
+```
+
+<a name="DefaultOwnerOptions"></a>
+### func [DefaultOwnerOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner.go#L100>)
+
+```go
+func DefaultOwnerOptions() OwnerOptions
+```
+
+DefaultOwnerOptions returns the options [SetOwner](<#SetOwner>), [SetUser](<#SetUser>), and [SetGroup](<#SetGroup>) use. They follow symlinks.
+
+<a name="OwnerType"></a>
+## type [OwnerType](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner_type.go#L41>)
+
+OwnerType selects the owner of an entry that [CreateFileWithOptions](<#CreateFileWithOptions>), [MkDirWithOptions](<#MkDirWithOptions>), [WriteBytesWithOptions](<#WriteBytesWithOptions>), [OpenFileWithOptions](<#OpenFileWithOptions>), or their [Root](<#Root>) variants create. It is the Owner field of their options, and the zero value is OwnerDefault. With OwnerCustom, the CustomOwner field holds the owner, and any other OwnerType requires its zero value.
+
+Only an entry the call creates gets the owner, and an existing entry keeps its own. The owner is set right after the creation, before any content is written and before the call returns. Every check the library can make runs before anything is created, so an invalid owner or a platform without owners leaves no entry behind. An entry whose owner the operating system refuses is removed again. The supported platforms, the privileges, and the errors of setting an owner are described by [Owner](<#Owner>).
+
+```go
+type OwnerType int
+```
+
+<a name="OwnerDefault"></a>The choices of the owner of a created entry.
+
+```go
+const (
+    // OwnerDefault keeps the owner the operating system gives a created
+    // entry. It is the zero value. Unix gives it the effective user ID of the
+    // process. Its group is the effective group ID of the process, or the
+    // group of the parent directory on macOS and the BSDs, and on Linux below
+    // a directory with the setgid bit.
+    OwnerDefault OwnerType = iota
+
+    // OwnerProcess gives a created entry the effective user and group IDs of
+    // the process, as [os.Geteuid] and [os.Getegid] report them. It differs
+    // from OwnerDefault where the group comes from the parent directory.
+    OwnerProcess
+
+    // OwnerCustom gives a created entry the CustomOwner of the options.
+    OwnerCustom
+)
+```
+
+<a name="OwnerType.String"></a>
+### func \(OwnerType\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner_type.go#L55>)
+
+```go
+func (t OwnerType) String() string
+```
+
+String returns the name of the owner type, such as "OwnerProcess", or "OwnerType\(7\)" for an invalid owner type.
+
+<a name="OwnerType.Valid"></a>
+### func \(OwnerType\) [Valid](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_owner_type.go#L44>)
+
+```go
+func (t OwnerType) Valid() bool
+```
+
+Valid reports whether the owner type is one of the OwnerType constants.
 
 <a name="Path"></a>
-## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L76-L90>)
+## type [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L81-L95>)
 
 Path is a filesystem path. It holds the path in a canonical Posix form and is immutable.
 
@@ -1966,7 +2557,7 @@ type Path struct {
 ```
 
 <a name="NewCache"></a>
-### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L189>)
+### func [NewCache](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L194>)
 
 ```go
 func NewCache() (*Path, error)
@@ -1977,7 +2568,7 @@ NewCache returns the Path of the cache directory of the user. It wraps [os.UserC
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewConfig"></a>
-### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L175>)
+### func [NewConfig](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L180>)
 
 ```go
 func NewConfig() (*Path, error)
@@ -1988,7 +2579,7 @@ NewConfig returns the Path of the configuration directory of the user. It wraps 
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewCwd"></a>
-### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L147>)
+### func [NewCwd](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L152>)
 
 ```go
 func NewCwd() (*Path, error)
@@ -1999,7 +2590,7 @@ NewCwd returns the Path of the current working directory. It wraps [os.Getwd](<h
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewHome"></a>
-### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L161>)
+### func [NewHome](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L166>)
 
 ```go
 func NewHome() (*Path, error)
@@ -2010,7 +2601,7 @@ NewHome returns the Path of the home directory of the user. It wraps [os.UserHom
 A directory that cannot be determined returns [ErrLookup](<#ErrPathlib>) with the error of the os package as its cause.
 
 <a name="NewPath"></a>
-### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L99>)
+### func [NewPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L104>)
 
 ```go
 func NewPath(path string) *Path
@@ -2021,7 +2612,7 @@ NewPath returns the Path of a string the operating system handed over, such as t
 It calls [NewPathFromWindows](<#NewPathFromWindows>) on Windows and [NewPathFromPosix](<#NewPathFromPosix>) on every other platform, so one string can result in different paths. A string in a known format, such as a serialized path, goes to the constructor of that format, which returns the same Path on every platform.
 
 <a name="NewPathFromParts"></a>
-### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L138>)
+### func [NewPathFromParts](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L143>)
 
 ```go
 func NewPathFromParts(parts ...string) *Path
@@ -2030,7 +2621,7 @@ func NewPathFromParts(parts ...string) *Path
 NewPathFromParts returns the Path of parts, joined as [Path.JoinStrings](<#Path.JoinStrings>) joins them.
 
 <a name="NewPathFromPosix"></a>
-### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L115>)
+### func [NewPathFromPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L120>)
 
 ```go
 func NewPathFromPosix(path string) *Path
@@ -2041,7 +2632,7 @@ NewPathFromPosix returns the Path of a Posix path string on every platform. A ba
 It cleans the path with [path.Clean](<https://pkg.go.dev/path/#Clean>). A single forward slash separates names, "." names and resolvable ".." names are removed, and trailing slashes are dropped. Names keep their whitespace and casing. The empty string becomes ".", and "/.." becomes "/".
 
 <a name="NewPathFromWindows"></a>
-### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L132>)
+### func [NewPathFromWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L137>)
 
 ```go
 func NewPathFromWindows(path string) *Path
@@ -2054,7 +2645,7 @@ Backslashes and forward slashes both separate names. A volume, such as "C:", or 
 The host and the share of a UNC root are whole names of any characters, such as \`\\\\srv\-1.example.com\\c$\`. A device path, which starts with \`\\\\?\\\` or \`\\\\.\\\`, has no anchor and is cleaned as an absolute path.
 
 <a name="TempBaseDir"></a>
-### func [TempBaseDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L111>)
+### func [TempBaseDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/temp.go#L115>)
 
 ```go
 func TempBaseDir() *Path
@@ -2171,7 +2762,7 @@ docs.md
 </details>
 
 <a name="Path.Copy"></a>
-### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L199>)
+### func \(\*Path\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L204>)
 
 ```go
 func (p *Path) Copy() *Path
@@ -2215,7 +2806,7 @@ A Posix string pairs with [Path.ToPosix](<#Path.ToPosix>). The result of [Path.S
 A nil Path never equals a string.
 
 <a name="Path.Exists"></a>
-### func \(\*Path\) [Exists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L39>)
+### func \(\*Path\) [Exists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L35>)
 
 ```go
 func (p *Path) Exists() bool
@@ -2347,7 +2938,7 @@ func (p *Path) GlobContext(ctx context.Context, pattern string) ([]*Path, error)
 GlobContext returns the entries below this Path that match pattern, as [Path.GlobWithOptionsContext](<#Path.GlobWithOptionsContext>) does with DefaultGlobOptions.
 
 <a name="Path.GlobSeq"></a>
-### func \(\*Path\) [GlobSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L125>)
+### func \(\*Path\) [GlobSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L126>)
 
 ```go
 func (p *Path) GlobSeq(pattern string) iter.Seq2[*Path, error]
@@ -2356,7 +2947,7 @@ func (p *Path) GlobSeq(pattern string) iter.Seq2[*Path, error]
 GlobSeq returns an iterator over the entries below this Path that match pattern, as [Path.GlobSeqWithOptionsContext](<#Path.GlobSeqWithOptionsContext>) does with DefaultGlobOptions and without a context.
 
 <a name="Path.GlobSeqContext"></a>
-### func \(\*Path\) [GlobSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L132>)
+### func \(\*Path\) [GlobSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L133>)
 
 ```go
 func (p *Path) GlobSeqContext(ctx context.Context, pattern string) iter.Seq2[*Path, error]
@@ -2365,7 +2956,7 @@ func (p *Path) GlobSeqContext(ctx context.Context, pattern string) iter.Seq2[*Pa
 GlobSeqContext returns an iterator over the entries below this Path that match pattern, as [Path.GlobSeqWithOptionsContext](<#Path.GlobSeqWithOptionsContext>) does with DefaultGlobOptions.
 
 <a name="Path.GlobSeqWithOptions"></a>
-### func \(\*Path\) [GlobSeqWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L138>)
+### func \(\*Path\) [GlobSeqWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L139>)
 
 ```go
 func (p *Path) GlobSeqWithOptions(pattern string, options GlobOptions) iter.Seq2[*Path, error]
@@ -2374,7 +2965,7 @@ func (p *Path) GlobSeqWithOptions(pattern string, options GlobOptions) iter.Seq2
 GlobSeqWithOptions returns an iterator over the entries below this Path that match pattern, as [Path.GlobSeqWithOptionsContext](<#Path.GlobSeqWithOptionsContext>) does without a context.
 
 <a name="Path.GlobSeqWithOptionsContext"></a>
-### func \(\*Path\) [GlobSeqWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L156-L158>)
+### func \(\*Path\) [GlobSeqWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L157-L159>)
 
 ```go
 func (p *Path) GlobSeqWithOptionsContext(ctx context.Context, pattern string, options GlobOptions) iter.Seq2[*Path, error]
@@ -2387,7 +2978,7 @@ The iterator yields every entry with a nil error. A failure yields a nil Path an
 The iterator checks ctx before each directory and each entry. A done ctx yields ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>). It also stops the iteration while no entry matches, which breaking the loop cannot. The errors of [Path.GlobWithOptions](<#Path.GlobWithOptions>) apply.
 
 <a name="Path.GlobWithOptions"></a>
-### func \(\*Path\) [GlobWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L110>)
+### func \(\*Path\) [GlobWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L111>)
 
 ```go
 func (p *Path) GlobWithOptions(pattern string, options GlobOptions) ([]*Path, error)
@@ -2404,7 +2995,7 @@ A missing path returns [ErrNotExist](<#ErrInvalidFilter>), and an existing non\-
 [Path.GlobSeqWithOptions](<#Path.GlobSeqWithOptions>) returns the same entries as an iterator for a range loop.
 
 <a name="Path.GlobWithOptionsContext"></a>
-### func \(\*Path\) [GlobWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L118>)
+### func \(\*Path\) [GlobWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L119>)
 
 ```go
 func (p *Path) GlobWithOptionsContext(ctx context.Context, pattern string, options GlobOptions) ([]*Path, error)
@@ -2413,7 +3004,7 @@ func (p *Path) GlobWithOptionsContext(ctx context.Context, pattern string, optio
 GlobWithOptionsContext returns the entries below this Path that match pattern, as [Path.GlobWithOptions](<#Path.GlobWithOptions>) does. A done ctx interrupts the glob, which returns the entries matched until then and ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>).
 
 <a name="Path.HardLinkTo"></a>
-### func \(\*Path\) [HardLinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L337>)
+### func \(\*Path\) [HardLinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L264>)
 
 ```go
 func (p *Path) HardLinkTo(linkPath *Path) error
@@ -2453,7 +3044,7 @@ func (p *Path) HasExtensions() bool
 HasExtensions reports whether this Path has an extension. See [Path.Extension](<#Path.Extension>).
 
 <a name="Path.HasGlobMatch"></a>
-### func \(\*Path\) [HasGlobMatch](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L187>)
+### func \(\*Path\) [HasGlobMatch](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L172>)
 
 ```go
 func (p *Path) HasGlobMatch(pattern string) bool
@@ -2462,7 +3053,7 @@ func (p *Path) HasGlobMatch(pattern string) bool
 HasGlobMatch reports whether an entry below this Path matches pattern, as [Path.HasGlobMatchE](<#Path.HasGlobMatchE>) does. It returns false on an error.
 
 <a name="Path.HasGlobMatchE"></a>
-### func \(\*Path\) [HasGlobMatchE](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L176>)
+### func \(\*Path\) [HasGlobMatchE](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L166>)
 
 ```go
 func (p *Path) HasGlobMatchE(pattern string) (bool, error)
@@ -2480,7 +3071,7 @@ func (p *Path) IsAbsolute() bool
 IsAbsolute reports whether this Path is absolute. A UNC path is always absolute. It wraps [path.IsAbs](<https://pkg.go.dev/path/#IsAbs>).
 
 <a name="Path.IsBlockDevice"></a>
-### func \(\*Path\) [IsBlockDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L105>)
+### func \(\*Path\) [IsBlockDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L81>)
 
 ```go
 func (p *Path) IsBlockDevice() bool
@@ -2489,7 +3080,7 @@ func (p *Path) IsBlockDevice() bool
 IsBlockDevice reports whether this Path is a block device.
 
 <a name="Path.IsCharDevice"></a>
-### func \(\*Path\) [IsCharDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L110>)
+### func \(\*Path\) [IsCharDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L86>)
 
 ```go
 func (p *Path) IsCharDevice() bool
@@ -2498,7 +3089,7 @@ func (p *Path) IsCharDevice() bool
 IsCharDevice reports whether this Path is a character device.
 
 <a name="Path.IsDir"></a>
-### func \(\*Path\) [IsDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L24>)
+### func \(\*Path\) [IsDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L21>)
 
 ```go
 func (p *Path) IsDir() bool
@@ -2507,7 +3098,7 @@ func (p *Path) IsDir() bool
 IsDir reports whether this Path is an existing directory. A symlink is judged by its target, and [Path.IsSymlink](<#Path.IsSymlink>) reports the symlink itself.
 
 <a name="Path.IsEmptyDir"></a>
-### func \(\*Path\) [IsEmptyDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L31>)
+### func \(\*Path\) [IsEmptyDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L27>)
 
 ```go
 func (p *Path) IsEmptyDir() bool
@@ -2516,7 +3107,7 @@ func (p *Path) IsEmptyDir() bool
 IsEmptyDir reports whether this Path is an existing directory without entries. A symlink is judged by its target.
 
 <a name="Path.IsFIFO"></a>
-### func \(\*Path\) [IsFIFO](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L115>)
+### func \(\*Path\) [IsFIFO](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L91>)
 
 ```go
 func (p *Path) IsFIFO() bool
@@ -2525,7 +3116,7 @@ func (p *Path) IsFIFO() bool
 IsFIFO reports whether this Path is a named pipe \(FIFO\).
 
 <a name="Path.IsFile"></a>
-### func \(\*Path\) [IsFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L17>)
+### func \(\*Path\) [IsFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L15>)
 
 ```go
 func (p *Path) IsFile() bool
@@ -2547,7 +3138,7 @@ A local Path is relative and has no Windows anchor. It does not start with a bac
 The check is lexical. A symlink inside the path can still lead outside the directory.
 
 <a name="Path.IsOnCaseSensitiveFS"></a>
-### func \(\*Path\) [IsOnCaseSensitiveFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_case.go#L47>)
+### func \(\*Path\) [IsOnCaseSensitiveFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_case.go#L32>)
 
 ```go
 func (p *Path) IsOnCaseSensitiveFS() bool
@@ -2569,7 +3160,7 @@ func (p *Path) IsRelative() bool
 IsRelative reports whether this Path is relative, which is the opposite of [Path.IsAbsolute](<#Path.IsAbsolute>).
 
 <a name="Path.IsSocket"></a>
-### func \(\*Path\) [IsSocket](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L120>)
+### func \(\*Path\) [IsSocket](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L96>)
 
 ```go
 func (p *Path) IsSocket() bool
@@ -2578,7 +3169,7 @@ func (p *Path) IsSocket() bool
 IsSocket reports whether this Path is a Unix domain socket.
 
 <a name="Path.IsSymlink"></a>
-### func \(\*Path\) [IsSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L100>)
+### func \(\*Path\) [IsSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L76>)
 
 ```go
 func (p *Path) IsSymlink() bool
@@ -2605,7 +3196,7 @@ func (p *Path) JoinStrings(paths ...string) *Path
 JoinStrings returns this Path joined with paths, each interpreted as a Posix path. A Windows or native string is parsed first and passed to [Path.Join](<#Path.Join>), as in p.Join\(NewPathFromWindows\(s\)\).
 
 <a name="Path.LExists"></a>
-### func \(\*Path\) [LExists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L47>)
+### func \(\*Path\) [LExists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L42>)
 
 ```go
 func (p *Path) LExists() bool
@@ -2614,7 +3205,7 @@ func (p *Path) LExists() bool
 LExists reports whether this Path exists, without following symlinks. A symlink exists, whether its target exists or not. A path that cannot be checked, such as for missing permissions, does not exist.
 
 <a name="Path.List"></a>
-### func \(\*Path\) [List](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L201>)
+### func \(\*Path\) [List](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L181>)
 
 ```go
 func (p *Path) List(options ListOptions) ([]*Path, error)
@@ -2625,7 +3216,7 @@ List returns the entries of this directory, sorted by their Posix form. It globs
 An error returns no entries. The errors of [Path.GlobWithOptions](<#Path.GlobWithOptions>) apply.
 
 <a name="Path.ListDirs"></a>
-### func \(\*Path\) [ListDirs](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L229>)
+### func \(\*Path\) [ListDirs](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L195>)
 
 ```go
 func (p *Path) ListDirs(recursive bool) ([]*Path, error)
@@ -2634,7 +3225,7 @@ func (p *Path) ListDirs(recursive bool) ([]*Path, error)
 ListDirs returns the directories of this directory, sorted by their Posix form, as [Path.List](<#Path.List>) does. If recursive is set, the directories of subdirectories are included.
 
 <a name="Path.ListFiles"></a>
-### func \(\*Path\) [ListFiles](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L218>)
+### func \(\*Path\) [ListFiles](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_glob.go#L188>)
 
 ```go
 func (p *Path) ListFiles(recursive bool) ([]*Path, error)
@@ -2643,7 +3234,7 @@ func (p *Path) ListFiles(recursive bool) ([]*Path, error)
 ListFiles returns the files of this directory, sorted by their Posix form, as [Path.List](<#Path.List>) does. If recursive is set, the files of subdirectories are included.
 
 <a name="Path.Lstat"></a>
-### func \(\*Path\) [Lstat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L90>)
+### func \(\*Path\) [Lstat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L71>)
 
 ```go
 func (p *Path) Lstat() (*FileInfo, error)
@@ -2725,7 +3316,7 @@ func (p *Path) Parts() []string
 Parts returns the names of this Path. A volume anchor, such as "C:", is the first part, and a UNC anchor is left out. The root "/" has no parts, so \`\\\\host\\share\` has none either, and \`C:\\\` and "C:" have their volume alone.
 
 <a name="Path.ReadSymlinkTarget"></a>
-### func \(\*Path\) [ReadSymlinkTarget](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L130>)
+### func \(\*Path\) [ReadSymlinkTarget](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L106>)
 
 ```go
 func (p *Path) ReadSymlinkTarget() (*Path, error)
@@ -2777,7 +3368,7 @@ this Path   other     RelativeTo
 If one path has a Windows anchor, both need the same anchor, else [ErrAnchorMismatch](<#ErrPathlib>) is returned. A result that depends on the working directory returns [ErrRelImpossible](<#ErrPathlib>). Both errors report this Path and other, in this order.
 
 <a name="Path.Resolve"></a>
-### func \(\*Path\) [Resolve](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L58>)
+### func \(\*Path\) [Resolve](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L53>)
 
 ```go
 func (p *Path) Resolve() (*Path, error)
@@ -2810,7 +3401,7 @@ func (p *Path) Split() (*Path, string)
 Split returns the parent directory and the base name of this Path. It wraps [path.Split](<https://pkg.go.dev/path/#Split>).
 
 <a name="Path.Stat"></a>
-### func \(\*Path\) [Stat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L76>)
+### func \(\*Path\) [Stat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_stat.go#L62>)
 
 ```go
 func (p *Path) Stat() (*FileInfo, error)
@@ -2830,7 +3421,7 @@ func (p *Path) Stem() string
 Stem returns the base name of this Path without its extensions. Leading dots belong to the stem, so the stem of ".bashrc" is ".bashrc". The root "/" has the stem "".
 
 <a name="Path.String"></a>
-### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L210>)
+### func \(\*Path\) [String](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L215>)
 
 ```go
 func (p *Path) String() string
@@ -2839,7 +3430,7 @@ func (p *Path) String() string
 String returns this Path in the native form of the platform. It is the form of [Path.ToWindows](<#Path.ToWindows>) on Windows and the form of [Path.ToPosix](<#Path.ToPosix>) on every other platform.
 
 <a name="Path.SymlinkTo"></a>
-### func \(\*Path\) [SymlinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L327>)
+### func \(\*Path\) [SymlinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_create.go#L254>)
 
 ```go
 func (p *Path) SymlinkTo(linkPath *Path) error
@@ -2850,7 +3441,7 @@ SymlinkTo creates a symbolic link at linkPath that points to this Path, as [Crea
 If this Path does not exist, [ErrNotExist](<#ErrInvalidFilter>) is returned. The errors of CreateSymlink apply.
 
 <a name="Path.ToPosix"></a>
-### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L220>)
+### func \(\*Path\) [ToPosix](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L225>)
 
 ```go
 func (p *Path) ToPosix() string
@@ -2859,7 +3450,7 @@ func (p *Path) ToPosix() string
 ToPosix returns this Path with forward slashes, including its Windows anchor, such as "C:/a".
 
 <a name="Path.ToWindows"></a>
-### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L226>)
+### func \(\*Path\) [ToWindows](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L231>)
 
 ```go
 func (p *Path) ToWindows() string
@@ -2868,7 +3459,7 @@ func (p *Path) ToWindows() string
 ToWindows returns this Path with backslashes, including its Windows anchor, such as \`C:\\a\`.
 
 <a name="Path.TrimWindowsAnchor"></a>
-### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L251>)
+### func \(\*Path\) [TrimWindowsAnchor](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/core_path.go#L256>)
 
 ```go
 func (p *Path) TrimWindowsAnchor() *Path
@@ -2932,7 +3523,7 @@ func (p *Path) WalkContext(ctx context.Context, walkFunc WalkFunc) error
 WalkContext calls walkFunc for every entry of this directory, as [Path.Walk](<#Path.Walk>) does. It checks ctx before each entry, and a done ctx interrupts the walk, which returns ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>).
 
 <a name="Path.WalkR"></a>
-### func \(\*Path\) [WalkR](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L163>)
+### func \(\*Path\) [WalkR](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L122>)
 
 ```go
 func (p *Path) WalkR(walkFunc WalkRFunc) error
@@ -2945,7 +3536,7 @@ Symlinks inside the tree are not followed. A symlink to a directory is a single 
 A missing path returns [ErrNotExist](<#ErrInvalidFilter>), an existing non\-directory returns [ErrNotDir](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>). An error of walkFunc is returned as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>), and an unchanged localDirError is returned as is.
 
 <a name="Path.WalkRContext"></a>
-### func \(\*Path\) [WalkRContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L171>)
+### func \(\*Path\) [WalkRContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L130>)
 
 ```go
 func (p *Path) WalkRContext(ctx context.Context, walkFunc WalkRFunc) error
@@ -2954,7 +3545,7 @@ func (p *Path) WalkRContext(ctx context.Context, walkFunc WalkRFunc) error
 WalkRContext calls walkFunc for every entry below this directory, as [Path.WalkR](<#Path.WalkR>) does. It checks ctx before each directory and each entry, and a done ctx interrupts the walk, which returns ctx.Err\(\) as the cause of [ErrWalkInterrupted](<#ErrInvalidFilter>).
 
 <a name="Path.WalkSeq"></a>
-### func \(\*Path\) [WalkSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L105>)
+### func \(\*Path\) [WalkSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L88>)
 
 ```go
 func (p *Path) WalkSeq() iter.Seq2[*Path, error]
@@ -2963,7 +3554,7 @@ func (p *Path) WalkSeq() iter.Seq2[*Path, error]
 WalkSeq returns an iterator over the entries of this directory, as [Path.WalkSeqContext](<#Path.WalkSeqContext>) does without a context.
 
 <a name="Path.WalkSeqContext"></a>
-### func \(\*Path\) [WalkSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L121>)
+### func \(\*Path\) [WalkSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_walk.go#L104>)
 
 ```go
 func (p *Path) WalkSeqContext(ctx context.Context) iter.Seq2[*Path, error]
@@ -3144,7 +3735,7 @@ func (e *PatternError) Unwrap() error
 Unwrap returns the underlying error, or nil.
 
 <a name="RemoveOptions"></a>
-## type [RemoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L13-L19>)
+## type [RemoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L12-L18>)
 
 RemoveOptions configures the removal of a path. The zero value removes a file or an empty directory and refuses a missing path.
 
@@ -3159,13 +3750,859 @@ type RemoveOptions struct {
 ```
 
 <a name="DefaultRemoveOptions"></a>
-### func [DefaultRemoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L23>)
+### func [DefaultRemoveOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/fs_remove.go#L22>)
 
 ```go
 func DefaultRemoveOptions() RemoveOptions
 ```
 
 DefaultRemoveOptions returns the options [Remove](<#Remove>) uses. They remove a file or an empty directory and refuse a missing path.
+
+<a name="Root"></a>
+## type [Root](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L42-L45>)
+
+Root is an open directory whose operations cannot leave it. It wraps [os.Root](<https://pkg.go.dev/os/#Root>). An operation fails if its name, a "..", or a symlink leads outside the directory, also if the tree changes while the operation runs. [OpenRoot](<#OpenRoot>) opens a Root.
+
+The methods take and return names relative to the directory, such as the entries of [Root.Glob](<#Root.Glob>). They behave as the functions and methods for host paths, such as [ReadFile](<#ReadFile>) and [Path.Glob](<#Path.Glob>), and return the same errors. A name must be local, as [Path.IsLocal](<#Path.IsLocal>) reports. An absolute, Windows\-anchored, or escaping name returns [ErrOutsideRoot](<#ErrPathlib>) before any system call. A symlink that leads outside returns the error kind of the operation, such as [ErrOpen](<#ErrInvalidFilter>), because the os package does not export its error.
+
+[Root.Resolve](<#Root.Resolve>), [Root.Contains](<#Root.Contains>), and [Root.HostPath](<#Root.HostPath>) resolve symlinks through the root and return a result. The result can be outdated when it is used, because the tree can change.
+
+A Root creates files and directories with only the permission bits of a mode, and [Root.SetMode](<#Root.SetMode>) sets the special bits. [Root.CreateSymlink](<#Root.CreateSymlink>), [Root.Copy](<#Root.Copy>), [Root.Move](<#Root.Move>), and [Root.CopyFromFS](<#Root.CopyFromFS>) refuse a symlink target outside the directory. os.Root follows no absolute symlink, so they store an absolute target inside the directory as a relative one.
+
+As with os.Root, a hard link inside the directory to a file outside, mount points, bind mounts, and device files stay reachable. On Unix, [Root.SetMode](<#Root.SetMode>) and [Root.SetTimes](<#Root.SetTimes>) can act on a symlink that replaces the entry while they run.
+
+A closed Root returns [ErrRootClosed](<#ErrRootClosed>). A Root is safe for concurrent use.
+
+```go
+type Root struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="OpenRoot"></a>
+### func [OpenRoot](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L55>)
+
+```go
+func OpenRoot(path *Path) (*Root, error)
+```
+
+OpenRoot opens the directory path as a [Root](<#Root>). It wraps [os.OpenRoot](<https://pkg.go.dev/os/#OpenRoot>) and follows a symlink at path. The caller closes the Root.
+
+A missing path returns [ErrNotExist](<#ErrInvalidFilter>), an existing non\-directory returns [ErrNotDir](<#ErrInvalidFilter>), and denied access returns [ErrPermissionDenied](<#ErrInvalidFilter>). Any other failure to check the path returns [ErrStat](<#ErrInvalidFilter>), and to open it [ErrOpen](<#ErrInvalidFilter>). On js, where os.Root cannot keep names inside the directory, it returns [ErrUnsupported](<#ErrInvalidFilter>), whose underlying error matches [errors.ErrUnsupported](<https://pkg.go.dev/errors/#ErrUnsupported>).
+
+<a name="Root.AppendBytes"></a>
+### func \(\*Root\) [AppendBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L79>)
+
+```go
+func (r *Root) AppendBytes(name *Path, data []byte) (int, error)
+```
+
+AppendBytes appends data to the file name below the root, as [AppendBytes](<#AppendBytes>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of AppendBytes apply.
+
+<a name="Root.AppendString"></a>
+### func \(\*Root\) [AppendString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L85>)
+
+```go
+func (r *Root) AppendString(name *Path, data string) (int, error)
+```
+
+AppendString appends data to the file name below the root, as [Root.AppendBytes](<#Root.AppendBytes>) does. The errors of Root.AppendBytes apply.
+
+<a name="Root.Boundary"></a>
+### func \(\*Root\) [Boundary](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L114>)
+
+```go
+func (r *Root) Boundary() *Boundary
+```
+
+Boundary returns the [Boundary](<#Boundary>) of the root, which checks names lexically. It works after the root is closed.
+
+<a name="Root.Close"></a>
+### func \(\*Root\) [Close](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L103>)
+
+```go
+func (r *Root) Close() error
+```
+
+Close closes the root. Files opened from the root stay open. A closed root returns [ErrRootClosed](<#ErrRootClosed>) from every operation, and closing it again returns nil.
+
+A failed close returns [ErrClose](<#ErrRootClosed>).
+
+<a name="Root.Contains"></a>
+### func \(\*Root\) [Contains](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L150>)
+
+```go
+func (r *Root) Contains(path *Path, opts ...CompareOption) bool
+```
+
+Contains reports whether path, a host path, is inside the directory of the root. It checks path as [Boundary.Contains](<#Boundary.Contains>) does, then resolves the symlinks of its existing parts through the root. A symlink that leads outside makes it report false. The result can be outdated when it is used.
+
+A path that cannot be checked, such as for denied access, and a closed root report false.
+
+<a name="Root.Copy"></a>
+### func \(\*Root\) [Copy](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L327>)
+
+```go
+func (r *Root) Copy(source, destination *Path) error
+```
+
+Copy copies the entry source below the root to destination below the root, as [Copy](<#Copy>) does. A relative symlink target is rebased, so the copy points to the same entry. A symlink target outside the root returns [ErrOutsideRoot](<#ErrPathlib>). An absolute target inside the directory is stored as a relative one, as [Root.CreateSymlink](<#Root.CreateSymlink>) stores it. Created entries lose the special bits of their mode.
+
+A name outside the root returns ErrOutsideRoot, and the errors of Copy apply.
+
+<a name="Root.CopyFromFS"></a>
+### func \(\*Root\) [CopyFromFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L347>)
+
+```go
+func (r *Root) CopyFromFS(fsys fs.FS, destination *Path) error
+```
+
+CopyFromFS copies the file system fsys into the directory destination below the root, as [CopyFromFS](<#CopyFromFS>) does. Created entries lose the special bits of their mode. A symlink in fsys with a target outside the root returns [ErrOutsideRoot](<#ErrPathlib>), as [Root.CreateSymlink](<#Root.CreateSymlink>) does, and the copy stops there.
+
+A name outside the root returns ErrOutsideRoot, and the errors of CopyFromFS apply.
+
+<a name="Root.CopyWithOptions"></a>
+### func \(\*Root\) [CopyWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L336>)
+
+```go
+func (r *Root) CopyWithOptions(source, destination *Path, options CopyOptions) error
+```
+
+CopyWithOptions copies the entry source below the root to destination below the root with options, as [CopyWithOptions](<#CopyWithOptions>) does. CopyOptions.PreserveOwner sets the owners through the root.
+
+The errors of [Root.Copy](<#Root.Copy>) and CopyWithOptions apply.
+
+<a name="Root.CreateFile"></a>
+### func \(\*Root\) [CreateFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L135>)
+
+```go
+func (r *Root) CreateFile(name *Path) error
+```
+
+CreateFile creates an empty file name below the root, as [CreateFile](<#CreateFile>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of CreateFile apply.
+
+<a name="Root.CreateFileWithOptions"></a>
+### func \(\*Root\) [CreateFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L147>)
+
+```go
+func (r *Root) CreateFileWithOptions(name *Path, options FileOptions) (bool, error)
+```
+
+CreateFileWithOptions creates an empty file name below the root with options, as [CreateFileWithOptions](<#CreateFileWithOptions>) does. FileOptions.CreateMode loses its special bits. FileOptions.Owner sets the owner of a created file through the root.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of CreateFileWithOptions apply.
+
+<a name="Root.CreateHardLink"></a>
+### func \(\*Root\) [CreateHardLink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L220>)
+
+```go
+func (r *Root) CreateHardLink(target, linkName *Path) error
+```
+
+CreateHardLink creates a hard link linkName below the root to the file target below the root, as [CreateHardLink](<#CreateHardLink>) does. It wraps [os.Root.Link](<https://pkg.go.dev/os/#Root.Link>). If target is a symlink, it is resolved through the root, as [Root.Resolve](<#Root.Resolve>) does, and linkName links the file it points to.
+
+A name outside the root, and a symlink target that leads outside it, return [ErrOutsideRoot](<#ErrPathlib>). The errors of CreateHardLink and Root.Resolve apply.
+
+<a name="Root.CreateSymlink"></a>
+### func \(\*Root\) [CreateSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L180>)
+
+```go
+func (r *Root) CreateSymlink(symlinkTarget, symlinkName *Path) error
+```
+
+CreateSymlink creates a symbolic link symlinkName below the root that points to symlinkTarget, as [CreateSymlink](<#CreateSymlink>) does. It wraps [os.Root.Symlink](<https://pkg.go.dev/os/#Root.Symlink>).
+
+A relative symlinkTarget is relative to the directory of symlinkName and must stay inside the root. os.Root follows no absolute symlink, so an absolute symlinkTarget inside the directory of the root is stored as a path relative to the directory of symlinkName. It is compared lexically with [Root.Path](<#Root.Path>), made absolute with the working directory.
+
+A Windows\-anchored target, an absolute target outside the directory, and a relative target that leads above the root return [ErrOutsideRoot](<#ErrPathlib>), and so does a symlinkName outside the root. The errors of CreateSymlink apply.
+
+<a name="Root.CreateTempDir"></a>
+### func \(\*Root\) [CreateTempDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_temp.go#L45>)
+
+```go
+func (r *Root) CreateTempDir() (*Path, DisposeFunc, error)
+```
+
+CreateTempDir creates an empty directory in the directory of the root, as [Root.CreateTempDirWithOptions](<#Root.CreateTempDirWithOptions>) does with the zero [TempPathOptions](<#TempPathOptions>).
+
+The errors of Root.CreateTempDirWithOptions apply.
+
+<a name="Root.CreateTempDirWithOptions"></a>
+### func \(\*Root\) [CreateTempDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_temp.go#L61>)
+
+```go
+func (r *Root) CreateTempDirWithOptions(options TempPathOptions) (*Path, DisposeFunc, error)
+```
+
+CreateTempDirWithOptions creates an empty directory with a unique name below the root, as [CreateTempDirWithOptions](<#CreateTempDirWithOptions>) does. TempPathOptions.BaseDir is a name below the root, and nil selects the directory of the root. The returned path is a name below the root. The directory is created with mode 0o700, before the umask.
+
+The caller calls the returned [DisposeFunc](<#DisposeFunc>) to remove the directory and its contents through the root. It is never nil, and a no\-op if an error is returned. After the root is closed, it returns [ErrRootClosed](<#ErrRootClosed>).
+
+A TempPathOptions.BaseDir outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of CreateTempDirWithOptions apply.
+
+<a name="Root.CreateTempFile"></a>
+### func \(\*Root\) [CreateTempFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_temp.go#L10>)
+
+```go
+func (r *Root) CreateTempFile() (*Path, DisposeFunc, error)
+```
+
+CreateTempFile creates an empty file in the directory of the root, as [Root.CreateTempFileWithOptions](<#Root.CreateTempFileWithOptions>) does with the zero [TempPathOptions](<#TempPathOptions>).
+
+The errors of Root.CreateTempFileWithOptions apply.
+
+<a name="Root.CreateTempFileWithOptions"></a>
+### func \(\*Root\) [CreateTempFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_temp.go#L26>)
+
+```go
+func (r *Root) CreateTempFileWithOptions(options TempPathOptions) (*Path, DisposeFunc, error)
+```
+
+CreateTempFileWithOptions creates an empty file with a unique name below the root, as [CreateTempFileWithOptions](<#CreateTempFileWithOptions>) does. TempPathOptions.BaseDir is a name below the root, and nil selects the directory of the root. The returned path is a name below the root. The file is created with mode 0o600, before the umask.
+
+The caller calls the returned [DisposeFunc](<#DisposeFunc>) to remove the file through the root. It is never nil, and a no\-op if an error is returned. After the root is closed, it returns [ErrRootClosed](<#ErrRootClosed>).
+
+A TempPathOptions.BaseDir outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of CreateTempFileWithOptions apply.
+
+<a name="Root.EqualsFS"></a>
+### func \(\*Root\) [EqualsFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L118>)
+
+```go
+func (r *Root) EqualsFS(name, other *Path) bool
+```
+
+EqualsFS reports whether name and other point to the same file below the root, as [Path.EqualsFS](<#Path.EqualsFS>) does.
+
+<a name="Root.Exists"></a>
+### func \(\*Root\) [Exists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L34>)
+
+```go
+func (r *Root) Exists(name *Path) bool
+```
+
+Exists reports whether name exists below the root, as [Path.Exists](<#Path.Exists>) does. A symlink that leads outside the root does not exist.
+
+<a name="Root.FS"></a>
+### func \(\*Root\) [FS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L192>)
+
+```go
+func (r *Root) FS() fs.FS
+```
+
+FS returns the tree below the root as an \[fs.FS\]. It wraps [os.Root.FS](<https://pkg.go.dev/os/#Root.FS>), so its names stay inside the directory too. It implements \[fs.StatFS\], \[fs.ReadFileFS\], \[fs.ReadDirFS\], and \[fs.ReadLinkFS\]. Its names and errors are those of the io/fs package, without error kinds.
+
+<a name="Root.Glob"></a>
+### func \(\*Root\) [Glob](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L417>)
+
+```go
+func (r *Root) Glob(dir *Path, pattern string) ([]*Path, error)
+```
+
+Glob returns the entries below dir that match pattern, as [Path.Glob](<#Path.Glob>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobContext"></a>
+### func \(\*Root\) [GlobContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L424>)
+
+```go
+func (r *Root) GlobContext(ctx context.Context, dir *Path, pattern string) ([]*Path, error)
+```
+
+GlobContext returns the entries below dir that match pattern, as [Path.GlobContext](<#Path.GlobContext>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobSeq"></a>
+### func \(\*Root\) [GlobSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L448>)
+
+```go
+func (r *Root) GlobSeq(dir *Path, pattern string) iter.Seq2[*Path, error]
+```
+
+GlobSeq returns an iterator over the entries below dir that match pattern, as [Path.GlobSeq](<#Path.GlobSeq>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobSeqContext"></a>
+### func \(\*Root\) [GlobSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L455>)
+
+```go
+func (r *Root) GlobSeqContext(ctx context.Context, dir *Path, pattern string) iter.Seq2[*Path, error]
+```
+
+GlobSeqContext returns an iterator over the entries below dir that match pattern, as [Path.GlobSeqContext](<#Path.GlobSeqContext>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobSeqWithOptions"></a>
+### func \(\*Root\) [GlobSeqWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L462>)
+
+```go
+func (r *Root) GlobSeqWithOptions(dir *Path, pattern string, options GlobOptions) iter.Seq2[*Path, error]
+```
+
+GlobSeqWithOptions returns an iterator over the entries below dir that match pattern, as [Path.GlobSeqWithOptions](<#Path.GlobSeqWithOptions>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobSeqWithOptionsContext"></a>
+### func \(\*Root\) [GlobSeqWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L469-L471>)
+
+```go
+func (r *Root) GlobSeqWithOptionsContext(ctx context.Context, dir *Path, pattern string, options GlobOptions) iter.Seq2[*Path, error]
+```
+
+GlobSeqWithOptionsContext returns an iterator over the entries below dir that match pattern, as [Path.GlobSeqWithOptionsContext](<#Path.GlobSeqWithOptionsContext>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.GlobWithOptions"></a>
+### func \(\*Root\) [GlobWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L432>)
+
+```go
+func (r *Root) GlobWithOptions(dir *Path, pattern string, options GlobOptions) ([]*Path, error)
+```
+
+GlobWithOptions returns the entries below dir that match pattern, as [Path.GlobWithOptions](<#Path.GlobWithOptions>) does. dir and the entries are names relative to the root, and GlobOptions.FilterFunc receives these names. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.GlobWithOptions apply.
+
+<a name="Root.GlobWithOptionsContext"></a>
+### func \(\*Root\) [GlobWithOptionsContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L439-L441>)
+
+```go
+func (r *Root) GlobWithOptionsContext(ctx context.Context, dir *Path, pattern string, options GlobOptions) ([]*Path, error)
+```
+
+GlobWithOptionsContext returns the entries below dir that match pattern, as [Path.GlobWithOptionsContext](<#Path.GlobWithOptionsContext>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.HardLinkTo"></a>
+### func \(\*Root\) [HardLinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L227>)
+
+```go
+func (r *Root) HardLinkTo(name, linkName *Path) error
+```
+
+HardLinkTo creates a hard link linkName below the root to the file name below the root, as [Root.CreateHardLink](<#Root.CreateHardLink>) does. The errors of Root.CreateHardLink apply.
+
+<a name="Root.HasGlobMatch"></a>
+### func \(\*Root\) [HasGlobMatch](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L485>)
+
+```go
+func (r *Root) HasGlobMatch(dir *Path, pattern string) bool
+```
+
+HasGlobMatch reports whether an entry below dir matches pattern, as [Path.HasGlobMatch](<#Path.HasGlobMatch>) does. dir is a name relative to the root. It returns false on an error.
+
+<a name="Root.HasGlobMatchE"></a>
+### func \(\*Root\) [HasGlobMatchE](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L478>)
+
+```go
+func (r *Root) HasGlobMatchE(dir *Path, pattern string) (bool, error)
+```
+
+HasGlobMatchE reports whether an entry below dir matches pattern, as [Path.HasGlobMatchE](<#Path.HasGlobMatchE>) does. dir and the entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.HostPath"></a>
+### func \(\*Root\) [HostPath](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L174>)
+
+```go
+func (r *Root) HostPath(name *Path) (*Path, error)
+```
+
+HostPath returns the directory of the root joined with name, for code that takes host paths, such as another program. It checks name as [Boundary.HostPath](<#Boundary.HostPath>) does, then resolves the symlinks of its existing parts through the root. A symlink that leads outside returns [ErrOutsideRoot](<#ErrPathlib>), and so does any absolute symlink, because os.Root follows none. Parts after a missing part are accepted, so name does not need to exist.
+
+The result can be outdated when it is used. The tree can change, and the directory may have moved since [OpenRoot](<#OpenRoot>). The operations of the root check names when they run.
+
+A name outside the root returns ErrOutsideRoot. More symlinks than Linux follows return [ErrResolve](<#ErrInvalidFilter>). A name that cannot be checked returns [ErrStat](<#ErrInvalidFilter>), [ErrReadSymlink](<#ErrInvalidFilter>), or [ErrPermissionDenied](<#ErrInvalidFilter>), and a closed root returns [ErrRootClosed](<#ErrRootClosed>).
+
+<a name="Root.IsBlockDevice"></a>
+### func \(\*Root\) [IsBlockDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L67>)
+
+```go
+func (r *Root) IsBlockDevice(name *Path) bool
+```
+
+IsBlockDevice reports whether name below the root is a block device, as [Path.IsBlockDevice](<#Path.IsBlockDevice>) does.
+
+<a name="Root.IsCharDevice"></a>
+### func \(\*Root\) [IsCharDevice](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L73>)
+
+```go
+func (r *Root) IsCharDevice(name *Path) bool
+```
+
+IsCharDevice reports whether name below the root is a character device, as [Path.IsCharDevice](<#Path.IsCharDevice>) does.
+
+<a name="Root.IsDir"></a>
+### func \(\*Root\) [IsDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L22>)
+
+```go
+func (r *Root) IsDir(name *Path) bool
+```
+
+IsDir reports whether name is an existing directory below the root, as [Path.IsDir](<#Path.IsDir>) does.
+
+<a name="Root.IsEmptyDir"></a>
+### func \(\*Root\) [IsEmptyDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L28>)
+
+```go
+func (r *Root) IsEmptyDir(name *Path) bool
+```
+
+IsEmptyDir reports whether name is an existing directory below the root without entries, as [Path.IsEmptyDir](<#Path.IsEmptyDir>) does.
+
+<a name="Root.IsFIFO"></a>
+### func \(\*Root\) [IsFIFO](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L79>)
+
+```go
+func (r *Root) IsFIFO(name *Path) bool
+```
+
+IsFIFO reports whether name below the root is a named pipe, as [Path.IsFIFO](<#Path.IsFIFO>) does.
+
+<a name="Root.IsFile"></a>
+### func \(\*Root\) [IsFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L16>)
+
+```go
+func (r *Root) IsFile(name *Path) bool
+```
+
+IsFile reports whether name exists below the root and is no directory, as [Path.IsFile](<#Path.IsFile>) does.
+
+<a name="Root.IsOnCaseSensitiveFS"></a>
+### func \(\*Root\) [IsOnCaseSensitiveFS](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L128>)
+
+```go
+func (r *Root) IsOnCaseSensitiveFS(name *Path) bool
+```
+
+IsOnCaseSensitiveFS reports whether the filesystem at name below the root is case\-sensitive, as [Path.IsOnCaseSensitiveFS](<#Path.IsOnCaseSensitiveFS>) does. If the base name of name has no letter, it creates and removes a temporary file in the same directory.
+
+A name outside the root, a missing name, a name that cannot be checked, a failed creation of the temporary file, and a closed root report false.
+
+<a name="Root.IsSocket"></a>
+### func \(\*Root\) [IsSocket](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L85>)
+
+```go
+func (r *Root) IsSocket(name *Path) bool
+```
+
+IsSocket reports whether name below the root is a Unix domain socket, as [Path.IsSocket](<#Path.IsSocket>) does.
+
+<a name="Root.IsSymlink"></a>
+### func \(\*Root\) [IsSymlink](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L61>)
+
+```go
+func (r *Root) IsSymlink(name *Path) bool
+```
+
+IsSymlink reports whether name below the root is a symbolic link, as [Path.IsSymlink](<#Path.IsSymlink>) does.
+
+<a name="Root.Join"></a>
+### func \(\*Root\) [Join](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L126>)
+
+```go
+func (r *Root) Join(names ...*Path) (*Path, error)
+```
+
+Join joins names to a name relative to the root, as [Boundary.Join](<#Boundary.Join>) does. The check is lexical, and every operation of the root checks the name again.
+
+<a name="Root.JoinStrings"></a>
+### func \(\*Root\) [JoinStrings](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L132>)
+
+```go
+func (r *Root) JoinStrings(names ...string) (*Path, error)
+```
+
+JoinStrings joins names given as Posix paths to a name relative to the root, as [Boundary.JoinStrings](<#Boundary.JoinStrings>) does.
+
+<a name="Root.LExists"></a>
+### func \(\*Root\) [LExists](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L40>)
+
+```go
+func (r *Root) LExists(name *Path) bool
+```
+
+LExists reports whether name exists below the root, without following symlinks, as [Path.LExists](<#Path.LExists>) does.
+
+<a name="Root.List"></a>
+### func \(\*Root\) [List](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L492>)
+
+```go
+func (r *Root) List(dir *Path, options ListOptions) ([]*Path, error)
+```
+
+List returns the entries of dir, a directory below the root, as [Path.List](<#Path.List>) does. The entries are names relative to the root. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.ListDirs"></a>
+### func \(\*Root\) [ListDirs](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L504>)
+
+```go
+func (r *Root) ListDirs(dir *Path, recursive bool) ([]*Path, error)
+```
+
+ListDirs returns the directories of dir, a directory below the root, as [Path.ListDirs](<#Path.ListDirs>) does. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.ListFiles"></a>
+### func \(\*Root\) [ListFiles](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L498>)
+
+```go
+func (r *Root) ListFiles(dir *Path, recursive bool) ([]*Path, error)
+```
+
+ListFiles returns the files of dir, a directory below the root, as [Path.ListFiles](<#Path.ListFiles>) does. The errors of [Root.GlobWithOptions](<#Root.GlobWithOptions>) apply.
+
+<a name="Root.Lstat"></a>
+### func \(\*Root\) [Lstat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L55>)
+
+```go
+func (r *Root) Lstat(name *Path) (*FileInfo, error)
+```
+
+Lstat returns the [FileInfo](<#FileInfo>) of name below the root without following symlinks, as [Path.Lstat](<#Path.Lstat>) does. It wraps [os.Root.Lstat](<https://pkg.go.dev/os/#Root.Lstat>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.Lstat apply.
+
+<a name="Root.MkDir"></a>
+### func \(\*Root\) [MkDir](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L153>)
+
+```go
+func (r *Root) MkDir(name *Path) error
+```
+
+MkDir creates the directory name below the root, as [MkDir](<#MkDir>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of MkDir apply.
+
+<a name="Root.MkDirWithOptions"></a>
+### func \(\*Root\) [MkDirWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L164>)
+
+```go
+func (r *Root) MkDirWithOptions(name *Path, options DirOptions) (bool, error)
+```
+
+MkDirWithOptions creates the directory name below the root with options, as [MkDirWithOptions](<#MkDirWithOptions>) does. DirOptions.CreateMode loses its special bits. DirOptions.Owner sets the owner of the created directories through the root.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of MkDirWithOptions apply.
+
+<a name="Root.Move"></a>
+### func \(\*Root\) [Move](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L355>)
+
+```go
+func (r *Root) Move(source, destination *Path) error
+```
+
+Move moves the entry source below the root to destination below the root, as [Move](<#Move>) does. A symlink whose target leads outside the root returns [ErrOutsideRoot](<#ErrPathlib>). A name outside the root returns ErrOutsideRoot, and the errors of Move apply.
+
+<a name="Root.MoveWithOptions"></a>
+### func \(\*Root\) [MoveWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L364>)
+
+```go
+func (r *Root) MoveWithOptions(source, destination *Path, options MoveOptions) error
+```
+
+MoveWithOptions moves the entry source below the root to destination below the root with options, as [MoveWithOptions](<#MoveWithOptions>) does. MoveOptions.PreserveOwner sets the owners through the root.
+
+The errors of [Root.Move](<#Root.Move>) and MoveWithOptions apply.
+
+<a name="Root.OpenFile"></a>
+### func \(\*Root\) [OpenFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L16>)
+
+```go
+func (r *Root) OpenFile(name *Path) (*os.File, error)
+```
+
+OpenFile opens the file name below the root for reading and writing, as [OpenFile](<#OpenFile>) does. It wraps [os.Root.OpenFile](<https://pkg.go.dev/os/#Root.OpenFile>). The caller closes the returned file, and closing the root leaves it open.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of OpenFile apply.
+
+<a name="Root.OpenFileWithOptions"></a>
+### func \(\*Root\) [OpenFileWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L27>)
+
+```go
+func (r *Root) OpenFileWithOptions(name *Path, options OpenOptions) (*os.File, error)
+```
+
+OpenFileWithOptions opens the file name below the root with options, as [OpenFileWithOptions](<#OpenFileWithOptions>) does. OpenOptions.CreateMode loses its special bits. OpenOptions.Owner sets the owner of a created file through the root. The caller closes the returned file.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of OpenFileWithOptions apply.
+
+<a name="Root.OpenRoot"></a>
+### func \(\*Root\) [OpenRoot](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L79>)
+
+```go
+func (r *Root) OpenRoot(name *Path) (*Root, error)
+```
+
+OpenRoot opens the directory name below the root as a separate [Root](<#Root>). It wraps [os.Root.OpenRoot](<https://pkg.go.dev/os/#Root.OpenRoot>). The caller closes the returned Root, and closing this root leaves it open.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>). The errors of the function [OpenRoot](<#OpenRoot>) apply.
+
+<a name="Root.Path"></a>
+### func \(\*Root\) [Path](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L120>)
+
+```go
+func (r *Root) Path() *Path
+```
+
+Path returns the directory of the root as passed to [OpenRoot](<#OpenRoot>). If the directory is moved, the root keeps using it, but Path returns the old path.
+
+<a name="Root.ReadFile"></a>
+### func \(\*Root\) [ReadFile](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L34>)
+
+```go
+func (r *Root) ReadFile(name *Path) ([]byte, error)
+```
+
+ReadFile returns the content of the file name below the root, as [ReadFile](<#ReadFile>) does. It wraps [os.Root.ReadFile](<https://pkg.go.dev/os/#Root.ReadFile>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of ReadFile apply.
+
+<a name="Root.ReadFileToString"></a>
+### func \(\*Root\) [ReadFileToString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L40>)
+
+```go
+func (r *Root) ReadFileToString(name *Path) (string, error)
+```
+
+ReadFileToString returns the content of the file name below the root as a string, as [Root.ReadFile](<#Root.ReadFile>) does. The errors of Root.ReadFile apply.
+
+<a name="Root.ReadSymlinkTarget"></a>
+### func \(\*Root\) [ReadSymlinkTarget](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L96>)
+
+```go
+func (r *Root) ReadSymlinkTarget(name *Path) (*Path, error)
+```
+
+ReadSymlinkTarget returns the target of the symbolic link name below the root, as [Path.ReadSymlinkTarget](<#Path.ReadSymlinkTarget>) does. It wraps [os.Root.Readlink](<https://pkg.go.dev/os/#Root.Readlink>). The target is returned unchanged, also if it leads outside the root. [Root.Rel](<#Root.Rel>) converts an absolute target inside the directory to a name below the root.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.ReadSymlinkTarget apply.
+
+<a name="Root.Rel"></a>
+### func \(\*Root\) [Rel](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root.go#L139>)
+
+```go
+func (r *Root) Rel(path *Path, opts ...CompareOption) (*Path, error)
+```
+
+Rel returns path, a host path, relative to the directory of the root, as [Boundary.Rel](<#Boundary.Rel>) does. The check is lexical, and every operation of the root checks the name again.
+
+<a name="Root.Remove"></a>
+### func \(\*Root\) [Remove](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L234>)
+
+```go
+func (r *Root) Remove(name *Path) error
+```
+
+Remove removes the file or empty directory name below the root, as [Remove](<#Remove>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Remove apply.
+
+<a name="Root.RemoveAll"></a>
+### func \(\*Root\) [RemoveAll](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L241>)
+
+```go
+func (r *Root) RemoveAll(name *Path) error
+```
+
+RemoveAll removes the entry name below the root and everything below it, as [RemoveAll](<#RemoveAll>) does. It wraps [os.Root.RemoveAll](<https://pkg.go.dev/os/#Root.RemoveAll>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of RemoveAll apply.
+
+<a name="Root.RemoveWithOptions"></a>
+### func \(\*Root\) [RemoveWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L248>)
+
+```go
+func (r *Root) RemoveWithOptions(name *Path, options RemoveOptions) error
+```
+
+RemoveWithOptions removes the entry name below the root with options, as [RemoveWithOptions](<#RemoveWithOptions>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of RemoveWithOptions apply.
+
+<a name="Root.Rename"></a>
+### func \(\*Root\) [Rename](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L370>)
+
+```go
+func (r *Root) Rename(source *Path, name string) error
+```
+
+Rename renames the entry source below the root to name in the same directory, as [Rename](<#Rename>) does. The errors of [Root.Move](<#Root.Move>) apply.
+
+<a name="Root.Resolve"></a>
+### func \(\*Root\) [Resolve](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L112>)
+
+```go
+func (r *Root) Resolve(name *Path) (*Path, error)
+```
+
+Resolve returns name with all symlinks resolved, as [Path.Resolve](<#Path.Resolve>) does. The result is a name relative to the root without symlinks, and "." is the directory of the root. The symlinks are read through the root. The result can be outdated when it is used.
+
+A missing name returns [ErrNotExist](<#ErrInvalidFilter>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and so does a symlink whose target is absolute, Windows\-anchored, or above the root. This includes an absolute target inside the directory, because os.Root follows no absolute symlink. More symlinks than Linux follows return [ErrResolve](<#ErrInvalidFilter>). A name that cannot be checked returns [ErrStat](<#ErrInvalidFilter>), [ErrReadSymlink](<#ErrInvalidFilter>), or [ErrPermissionDenied](<#ErrInvalidFilter>), and a closed root returns [ErrRootClosed](<#ErrRootClosed>).
+
+<a name="Root.SetGroup"></a>
+### func \(\*Root\) [SetGroup](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L307>)
+
+```go
+func (r *Root) SetGroup(name *Path, gid int) error
+```
+
+SetGroup sets the group ID of name below the root to gid and keeps its user ID, as [SetGroup](<#SetGroup>) does. It wraps [os.Root.Chown](<https://pkg.go.dev/os/#Root.Chown>) and follows symlinks. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of SetGroup apply.
+
+<a name="Root.SetGroupWithOptions"></a>
+### func \(\*Root\) [SetGroupWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L315>)
+
+```go
+func (r *Root) SetGroupWithOptions(name *Path, gid int, options OwnerOptions) error
+```
+
+SetGroupWithOptions sets the group ID of name below the root to gid with options, as [SetGroupWithOptions](<#SetGroupWithOptions>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Root.Lchown](<https://pkg.go.dev/os/#Root.Lchown>) and changes a symlink itself. The errors of [Root.SetGroup](<#Root.SetGroup>) apply.
+
+<a name="Root.SetMode"></a>
+### func \(\*Root\) [SetMode](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L262>)
+
+```go
+func (r *Root) SetMode(name *Path, mode FileMode) error
+```
+
+SetMode sets the mode of name below the root, as [SetMode](<#SetMode>) does, and follows symlinks below the root on every platform.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and on Windows so does a symlink that leads outside it. More than 40 symlinks in a row return [ErrResolve](<#ErrInvalidFilter>) on Windows. The errors of SetMode apply.
+
+Root.SetMode wraps [os.Root.Chmod](<https://pkg.go.dev/os/#Root.Chmod>), which changes a symlink itself on Windows as os.Chmod does. It resolves the symlinks as SetMode does, through the root.
+
+<a name="Root.SetOwner"></a>
+### func \(\*Root\) [SetOwner](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L276>)
+
+```go
+func (r *Root) SetOwner(name *Path, owner Owner) error
+```
+
+SetOwner sets the user and group IDs of name below the root to owner, as [SetOwner](<#SetOwner>) does. It wraps [os.Root.Chown](<https://pkg.go.dev/os/#Root.Chown>) and follows symlinks. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of SetOwner apply.
+
+<a name="Root.SetOwnerWithOptions"></a>
+### func \(\*Root\) [SetOwnerWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L284>)
+
+```go
+func (r *Root) SetOwnerWithOptions(name *Path, owner Owner, options OwnerOptions) error
+```
+
+SetOwnerWithOptions sets the user and group IDs of name below the root to owner with options, as [SetOwnerWithOptions](<#SetOwnerWithOptions>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Root.Lchown](<https://pkg.go.dev/os/#Root.Lchown>) and changes a symlink itself. The errors of [Root.SetOwner](<#Root.SetOwner>) apply.
+
+<a name="Root.SetTimes"></a>
+### func \(\*Root\) [SetTimes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L269>)
+
+```go
+func (r *Root) SetTimes(name *Path, accessTime, modTime time.Time) error
+```
+
+SetTimes sets the access and modification times of name below the root, as [SetTimes](<#SetTimes>) does. It wraps [os.Root.Chtimes](<https://pkg.go.dev/os/#Root.Chtimes>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of SetTimes apply.
+
+<a name="Root.SetUser"></a>
+### func \(\*Root\) [SetUser](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L291>)
+
+```go
+func (r *Root) SetUser(name *Path, uid int) error
+```
+
+SetUser sets the user ID of name below the root to uid and keeps its group ID, as [SetUser](<#SetUser>) does. It wraps [os.Root.Chown](<https://pkg.go.dev/os/#Root.Chown>) and follows symlinks. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of SetUser apply.
+
+<a name="Root.SetUserWithOptions"></a>
+### func \(\*Root\) [SetUserWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L299>)
+
+```go
+func (r *Root) SetUserWithOptions(name *Path, uid int, options OwnerOptions) error
+```
+
+SetUserWithOptions sets the user ID of name below the root to uid with options, as [SetUserWithOptions](<#SetUserWithOptions>) does. With OwnerOptions.NoFollowSymlink, it wraps [os.Root.Lchown](<https://pkg.go.dev/os/#Root.Lchown>) and changes a symlink itself. The errors of [Root.SetUser](<#Root.SetUser>) apply.
+
+<a name="Root.Stat"></a>
+### func \(\*Root\) [Stat](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L48>)
+
+```go
+func (r *Root) Stat(name *Path) (*FileInfo, error)
+```
+
+Stat returns the [FileInfo](<#FileInfo>) of name below the root, as [Path.Stat](<#Path.Stat>) does. It wraps [os.Root.Stat](<https://pkg.go.dev/os/#Root.Stat>). A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.Stat apply.
+
+<a name="Root.SymlinkTo"></a>
+### func \(\*Root\) [SymlinkTo](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L190>)
+
+```go
+func (r *Root) SymlinkTo(name, linkName *Path) error
+```
+
+SymlinkTo creates a symbolic link linkName below the root that points to name below the root, as [Path.SymlinkTo](<#Path.SymlinkTo>) does. The symlink stores the path from the directory of linkName to name.
+
+A missing name returns [ErrNotExist](<#ErrInvalidFilter>). The errors of [Root.CreateSymlink](<#Root.CreateSymlink>) apply.
+
+<a name="Root.Walk"></a>
+### func \(\*Root\) [Walk](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L377>)
+
+```go
+func (r *Root) Walk(dir *Path, walkFunc WalkFunc) error
+```
+
+Walk calls walkFunc for every entry of dir, a directory below the root, as [Path.Walk](<#Path.Walk>) does. walkFunc receives names relative to the root. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.Walk apply.
+
+<a name="Root.WalkContext"></a>
+### func \(\*Root\) [WalkContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L383>)
+
+```go
+func (r *Root) WalkContext(ctx context.Context, dir *Path, walkFunc WalkFunc) error
+```
+
+WalkContext calls walkFunc for every entry of dir, a directory below the root, as [Path.WalkContext](<#Path.WalkContext>) does. The errors of [Root.Walk](<#Root.Walk>) apply.
+
+<a name="Root.WalkR"></a>
+### func \(\*Root\) [WalkR](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L403>)
+
+```go
+func (r *Root) WalkR(dir *Path, walkFunc WalkRFunc) error
+```
+
+WalkR calls walkFunc for every entry below dir, a directory below the root, recursively, as [Path.WalkR](<#Path.WalkR>) does. walkFunc receives names relative to the root. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of Path.WalkR apply.
+
+<a name="Root.WalkRContext"></a>
+### func \(\*Root\) [WalkRContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L410>)
+
+```go
+func (r *Root) WalkRContext(ctx context.Context, dir *Path, walkFunc WalkRFunc) error
+```
+
+WalkRContext calls walkFunc for every entry below dir, a directory below the root, recursively, as [Path.WalkRContext](<#Path.WalkRContext>) does. The errors of [Root.WalkR](<#Root.WalkR>) apply.
+
+<a name="Root.WalkSeq"></a>
+### func \(\*Root\) [WalkSeq](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L389>)
+
+```go
+func (r *Root) WalkSeq(dir *Path) iter.Seq2[*Path, error]
+```
+
+WalkSeq returns an iterator over the entries of dir, a directory below the root, as [Path.WalkSeq](<#Path.WalkSeq>) does. The errors of [Root.Walk](<#Root.Walk>) apply.
+
+<a name="Root.WalkSeqContext"></a>
+### func \(\*Root\) [WalkSeqContext](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_fs.go#L395>)
+
+```go
+func (r *Root) WalkSeqContext(ctx context.Context, dir *Path) iter.Seq2[*Path, error]
+```
+
+WalkSeqContext returns an iterator over the entries of dir, a directory below the root, as [Path.WalkSeqContext](<#Path.WalkSeqContext>) does. The errors of [Root.Walk](<#Root.Walk>) apply.
+
+<a name="Root.WriteBytes"></a>
+### func \(\*Root\) [WriteBytes](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L48>)
+
+```go
+func (r *Root) WriteBytes(name *Path, data []byte) (int, error)
+```
+
+WriteBytes writes data to the file name below the root, as [WriteBytes](<#WriteBytes>) does. A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of WriteBytes apply.
+
+<a name="Root.WriteBytesWithOptions"></a>
+### func \(\*Root\) [WriteBytesWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L65>)
+
+```go
+func (r *Root) WriteBytesWithOptions(name *Path, data []byte, options FileOptions) (int, error)
+```
+
+WriteBytesWithOptions writes data to the file name below the root with options, as [WriteBytesWithOptions](<#WriteBytesWithOptions>) does. FileOptions.CreateMode loses its special bits. FileOptions.Owner sets the owner of a created file through the root.
+
+A name outside the root returns [ErrOutsideRoot](<#ErrPathlib>), and the errors of WriteBytesWithOptions apply.
+
+<a name="Root.WriteString"></a>
+### func \(\*Root\) [WriteString](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L54>)
+
+```go
+func (r *Root) WriteString(name *Path, data string) (int, error)
+```
+
+WriteString writes data to the file name below the root, as [Root.WriteBytes](<#Root.WriteBytes>) does. The errors of Root.WriteBytes apply.
+
+<a name="Root.WriteStringWithOptions"></a>
+### func \(\*Root\) [WriteStringWithOptions](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/root_io.go#L72>)
+
+```go
+func (r *Root) WriteStringWithOptions(name *Path, data string, options FileOptions) (int, error)
+```
+
+WriteStringWithOptions writes data to the file name below the root with options, as [Root.WriteBytesWithOptions](<#Root.WriteBytesWithOptions>) does. The errors of Root.WriteBytesWithOptions apply.
 
 <a name="SQLValueError"></a>
 ## type [SQLValueError](<https://github.com/jeftadlvw/go-pathlib/blob/main/pathlib/integration_sql_error.go#L21-L25>)
