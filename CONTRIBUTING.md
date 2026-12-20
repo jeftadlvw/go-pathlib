@@ -59,6 +59,34 @@ The library ships in two forms:
 - Code converts a `Path` to a string only at the call that requires one. It
   passes `String()` to the operating system and `ToPosix()` to storage.
 
+## Calling the Operating System
+
+Operations of the `fs`, `io`, and `root` groups reach the operating system
+through the `fileSystem` interface in `fs_system.go`, so the host and `Root`
+share one implementation. `hostFS` makes the calls for the paths of the host
+with the `os` package. `rootFS` in `root_system.go` makes them through an
+`os.Root`, which keeps every call inside its directory.
+
+- An exported function passes `hostFS{}` to an internal function that does the
+  work, as `SetMode` calls `setMode(hostFS{}, path, mode)`. The method of
+  `Root` passes its `rootFS` to the same internal function.
+- An internal function that takes a `fileSystem` uses its methods alone. It
+  never calls an exported function or method of the library that touches the
+  filesystem, because those use the host and would leave a `Root`.
+- A call the interface lacks becomes a method of `fileSystem`, implemented in
+  both `hostFS` and `rootFS`. The `forbidigo` rule in `.golangci.yml` rejects
+  direct calls of the `os` and `path/filepath` packages that touch the
+  filesystem outside `hostFS`, and the function joins its pattern. Tests,
+  tools, and extensions may call the `os` package.
+- The methods stay thin wrappers of the standard library. Where the platforms
+  behave differently, such as `os.Chmod` changing a symlink itself on Windows,
+  the internal function evens it out with `runningOnWindows`, so the host and
+  `Root` get the same behavior. Source files carry no build constraints,
+  because every bundle is a single file.
+- A test of a failure the operating system rarely shows embeds `hostFS` in a
+  type of the test and overrides one method, as `crossDeviceFS` in
+  `fs_copymove_test.go` does.
+
 ## Error Model
 
 The library applies the error model for libraries of go-errkit
