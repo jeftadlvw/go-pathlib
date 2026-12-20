@@ -35,7 +35,7 @@ func main() {
 - represent file paths as an own struct type with minimal memory overhead
 - [many functions](docs/pathlib.md#index) for handling file paths
 - implements `encoding.TextMarshaler` and `encoding.TextUnmarshaler`, so encoding libraries of the standard library and third parties, such as JSON, YAML or TOML, read and write paths without extra code
-- keeps names from untrusted sources inside a directory, by their text with `Boundary` and on the filesystem with `Root`
+- keeps names from untrusted sources inside a directory, lexically with `Boundary` and on the filesystem with `Root`
 - integrates with the standard library (e.g. `database/sql`, `flag`, `slices` and `io/fs`) and with some third-party libraries (see [Integrations](#integrations))
 
 ## Integrations
@@ -171,11 +171,21 @@ A symlink is an entry of its own that points to another path. It can point at a 
 
 `Copy` copies a hard linked file as a new file of its own, while a symlink is copied as a symlink. `Path.ReadSymlinkTarget` returns the path a symlink holds. A hard link holds no path. It names the file directly. `EqualsFS` reports whether two names share a file. `EqualsFS` follows symlinks, so it also reports a symlink and its target as the same file and cannot tell a hard link from a symlink. Use `IsSymlink` to check whether a path is a symlink.
 
+### Owners of files
+`FileInfo.Owner` reads the user and group IDs of an entry, and `SetOwner`, `SetUser` and `SetGroup` set them. The `Owner` field of `FileOptions`, `DirOptions` and `OpenOptions` selects the owner of a created entry:
+- `OwnerDefault` keeps the owner the operating system gives it. The group may come from the parent directory, such as on macOS.
+- `OwnerProcess` sets the effective user and group IDs of the process.
+- `OwnerCustom` sets the IDs in `CustomOwner`.
+
+`PreserveOwner` of `CopyOptions` and `MoveOptions` gives copied entries the owner of their source.
+
+Owners are the numeric IDs of Unix. Linux, macOS and the other Unix systems support them. Windows, Plan 9 and wasip1 return `ErrUnsupported`, and `FileInfo.Owner` reports no owner there. Changing the user ID needs the privilege of the superuser. Without it, a process may set the group to one of its groups, and any other change returns `ErrPermissionDenied`. A created entry whose owner cannot be set is removed again, so no entry with another owner remains.
+
 ### Untrusted names: `Boundary` and `Root`
 Names from an untrusted source, such as the entries of an archive or a part of a URL, must not leave the directory they are meant for. The library offers two types with the same name checks.
 
-- `Boundary` (`core` group) scopes names to a base path by their text. `NewBoundary(base)` creates it, and `Join`, `JoinStrings`, and `Rel` return names relative to the base path. `Contains` checks a path, and `HostPath` joins a name to the base path. A name is in scope if `IsLocal` reports true for it, and any other name returns `ErrOutsideRoot`. A `Boundary` reads no filesystem, so a symlink below the base path can still lead outside it.
-- `Root` (`fs` group) is an open directory. `OpenRoot(dir)` opens it, and `Close` closes it. It wraps `os.Root`, so every operation resolves its name relative to the open directory. A name, a `..`, or a symlink that leads outside makes the operation fail, also when the tree changes while it runs. `Root` offers the filesystem API of the library with names relative to the directory, such as `ReadFile`, `WriteBytes`, `Copy`, `Walk`, and `Glob`, and its `Boundary` checks the names lexically first.
+- `Boundary` (`core` group) scopes names to a base path lexically. `NewBoundary(base)` creates it, and `Join`, `JoinStrings`, and `Rel` return names relative to the base path. `Contains` checks a path, and `HostPath` joins a name to the base path. A name is in scope if `IsLocal` reports true for it, and any other name returns `ErrOutsideRoot`. A `Boundary` reads no filesystem, so a symlink below the base path can still lead outside it.
+- `Root` (`fs` group) is an open directory. `OpenRoot(dir)` opens it, and `Close` closes it. It wraps `os.Root`, so every operation resolves its name relative to the open directory. A name, a `..`, or a symlink that leads outside makes the operation fail, also when the tree changes while it runs. `Root` offers the filesystem API of the library with names relative to the directory, such as `ReadFile`, `WriteBytes`, `Copy`, `CopyFromFS`, `CreateHardLink`, `CreateTempFile`, `Walk`, and `Glob`, and its `Boundary` checks the names lexically first.
 
 ```go
 root, err := pathlib.OpenRoot(pathlib.NewPath("/srv/uploads"))
@@ -193,7 +203,9 @@ data, err := root.ReadFile(name)
 
 `Root.HostPath` returns the path of the host for a name, such as for another program. It resolves the symlinks of the name, but its check only holds at the time of the call. The operations of the `Root` itself are the safe way to access the directory.
 
-A `Root` creates files and directories with the permission bits of a mode alone, and `Root.CreateSymlink` refuses a target that leads outside the directory. As with `os.Root`, a hard link inside the directory to a file outside, mount points, and device files stay reachable, and on Unix `SetMode` and `SetTimes` can act on a symlink that replaces the entry while they run.
+The names a `Root` returns are relative to its directory as well. `Root.Resolve` returns a name without symlinks, and `Root.CreateTempFile` and `Root.CreateTempDir` create their entries in the directory of the root unless `TempPathOptions.BaseDir` names a directory below it. `Root.SymlinkTo` stores the way from the directory of the symlink to the name, so the symlink points to the name.
+
+A `Root` creates files and directories with the permission bits of a mode alone. `Root.CreateSymlink` refuses a target that leads outside the directory, and so do `Copy`, `Move`, and `CopyFromFS` for the symlinks they create. `os.Root` follows no absolute symlink, also one that points inside its directory. So these operations store an absolute target inside the directory as a relative one, and `Root.Resolve`, `Root.HostPath`, and every other operation that follows an existing absolute symlink return an error. `Root.ReadSymlinkTarget` returns an absolute target unchanged, and `Root.Rel` turns it into a name below the root. `Root.CreateHardLink` resolves a symlink as target through the root. As with `os.Root`, a hard link inside the directory to a file outside, mount points, and device files stay reachable, and on Unix `SetMode`, `SetTimes`, and the owner setters can act on a symlink that replaces the entry while they run. On Windows, `SetMode` resolves the symlinks through the root first, so a symlink that replaces the entry meanwhile changes itself.
 
 ### Handling errors
 Check errors with `errors.Is` against the `Err*` values of pathlib:
@@ -238,6 +250,7 @@ pathlib                          ErrPathlib
 │  ├─ filter                     ErrInvalidFilter
 │  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 │  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
+│  ├─ owner                      ErrInvalidOwner
 │  └─ sql_value                  ErrInvalidSQLValue    (*SQLValueError)
 ├─ rel_impossible                ErrRelImpossible
 │  └─ anchor_mismatch            ErrAnchorMismatch
@@ -271,6 +284,7 @@ pathlib                          ErrPathlib
 │  ├─ remove                     ErrRemove
 │  ├─ set_mode                   ErrSetMode
 │  ├─ set_times                  ErrSetTimes
+│  ├─ set_owner                  ErrSetOwner
 │  └─ close                      ErrClose
 └─ walk_interrupted              ErrWalkInterrupted
 ```
@@ -287,7 +301,7 @@ Most code ported from `os` and `filepath` keeps compiling after switching to `*P
 **Checking errors**
 - Errors of the operating system stay in the error chain (see [Handling errors](#handling-errors)). `os.IsNotExist`, `os.IsExist` and `os.IsPermission` do not unwrap errors, so existing checks keep compiling but never match.
 - Use `errors.Is(err, pathlib.ErrNotExist)`, `pathlib.ErrExist` and `pathlib.ErrPermissionDenied` instead. The error of the operating system stays wrapped, so `fs.ErrNotExist` and the other `fs` sentinels match as well.
-- `pathlib.ErrInvalidFileMode` and `pathlib.ErrInvalidOpenMode` reject a `FileMode` and an `OpenMode` passed to the library. Access denied by the operating system is `pathlib.ErrPermissionDenied`.
+- `pathlib.ErrInvalidFileMode`, `pathlib.ErrInvalidOpenMode` and `pathlib.ErrInvalidOwner` reject a `FileMode`, an `OpenMode` and an owner passed to the library. Access denied by the operating system is `pathlib.ErrPermissionDenied`.
 
 **Converting paths**
 - Pass `String()` to OS APIs and subprocess working directories. It is platform-native.
@@ -301,7 +315,7 @@ Most code ported from `os` and `filepath` keeps compiling after switching to `*P
 | `os.Create` | `CreateFile` | Returns `ErrFileExist` for an existing file instead of truncating it. |
 | `os.Create` | `OpenFile` | Keeps the content of an existing file instead of truncating it. Use `OpenFileWithOptions` with `OpenReadWriteTruncate` to empty it, or `WriteBytes` to replace it. |
 | `os.WriteFile` | `WriteBytes`, `WriteString` | Creates the file with `DefaultFileMode`. Use `WriteBytesWithOptions` for another mode, or to refuse an existing file. A broken symlink returns `ErrNotFile` instead of creating its target. |
-| `os.OpenFile`, `os.Mkdir`, `os.Chmod` | `OpenFileWithOptions`, `MkDirWithOptions`, `SetMode`, ... | A mode passed to the library may only contain `ModePerm` (`0o777`) and `ModeSpecial` (`ModeSetuid`, `ModeSetgid` and `ModeSticky`) bits. Other bits return `ErrInvalidFileMode`, including the Unix octal form `0o4755`, which `os` silently drops. Write `ModeSetuid\|0o755` instead. Mask a mode from `Stat` with `ModePerm\|ModeSpecial` before passing it on. |
+| `os.OpenFile`, `os.Mkdir`, `os.Chmod` | `OpenFileWithOptions`, `MkDirWithOptions`, `SetMode`, ... | A mode passed to the library may only contain `ModePerm` (`0o777`) and `ModeSpecial` (`ModeSetuid`, `ModeSetgid` and `ModeSticky`) bits. Other bits return `ErrInvalidFileMode`, including the Unix octal form `0o4755`, which `os` silently drops. Write `ModeSetuid\|0o755` instead. Mask a mode from `Stat` with `ModePerm\|ModeSpecial` before passing it on. `SetMode` follows symlinks on every platform, while `os.Chmod` changes a symlink itself on Windows. |
 | `os.OpenFile` flags | `OpenOptions.OpenMode` | An `OpenMode` constant replaces the flags, such as `OpenReadWrite` for `os.O_RDWR`. A mode that empties the file says so in its name, such as `OpenReadWriteTruncate` for `os.O_RDWR\|os.O_TRUNC`. |
 | `os.Stat`, `os.Lstat` | `Path.Stat`, `Path.Lstat` | Return a `*pathlib.FileInfo`, which implements `fs.FileInfo`. `Size` is 0 for every entry that is no regular file, such as a directory. `os.SameFile` reports false for a `FileInfo`. Use `FileInfo.SameFile` or `EqualsFS` instead. |
 | `os.Rename` | `Move`, `Rename` | Never replace an existing destination, also not one created during the call. A file is hard linked and its old name removed, a symlink is created anew, and a directory replaces at most an empty directory. Across filesystems, the entry is copied and removed. |
