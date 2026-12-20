@@ -29,14 +29,6 @@ Some rules of included files apply differently to agents:
 - Never add, remove, or upgrade dependencies unless asked.
 - Report violations of the conventions found in unrelated code. Do not fix them
   inside the current change.
-- Operations of the `fs`, `io`, and `root` groups call the operating system
-  through `fileSystem` in `fs_system.go`, so the host and `Root` share one
-  implementation. `hostFS` makes the calls for the paths of the host, and
-  `rootFS` through an `os.Root`. An internal function that takes a
-  `fileSystem` never calls an exported function or method of the library that
-  touches the filesystem, because those use the host. The `forbidigo` rule in
-  `.golangci.yml` rejects direct calls of the `os` and `path/filepath`
-  packages that touch the filesystem outside `hostFS`.
 
 ## Packaging and Distribution
 
@@ -70,29 +62,37 @@ These items are kept for future versions. They are not part of a change unless
 asked.
 
 - **Per-platform code.** go-pathlib stays a library of one file per bundle, so
-  it has no code that differs by operating system for now. Bundles allow no
-  build constraints, and Go has no build constraints per function. Features
-  that wait for a way to keep both:
+  it calls nothing that only one operating system offers for now. Bundles allow
+  no build constraints, and Go has no build constraints per function. Where the
+  `os` package behaves differently by platform, a check of `runningOnWindows`
+  evens it out, as `setMode` does. Features that wait for a way to call the
+  operating system directly:
   - The size, free space, and type of a filesystem (`statfs` on Unix, other calls
   on Windows).
   - File locks (`flock` on Unix, `LockFileEx` on Windows).
   - Opening a file without following symlinks (`O_NOFOLLOW`).
+  - Owners on Windows. Owners are the numeric IDs of Unix. Windows keeps the
+    owner as a security identifier in the security descriptor of a file, which
+    the `os` package does not expose.
 - **Atomic checks and modifications.** A check of the state and the
   modification it guards should describe the same entry. The library should act
   on an open handle or use a call of the operating system that fails on its own,
   such as `O_EXCL`, in place of checking a path and then acting on it again. The
-  known gap is the follow-up `Chmod` of a created directory. `openNonDir` already
-  checks the opened file, and `Move` gives a file or a symlink its new name with
-  a call that refuses an existing destination. Applying this to the whole library
+  known gaps are the follow-up `Chmod` of a created directory, the follow-up
+  `Lchown` of a created directory or symlink in `setCreatedOwner`, and
+  `setMode` on Windows, which resolves the symlinks of a path before it changes
+  the mode. `openNonDir` already checks the opened file, files get their owner
+  on the open handle, and `Move` gives a file or a symlink its new name with a
+  call that refuses an existing destination. Applying this to the whole library
   is planned for a future version, and the README roadmap lists it.
 - **Umask and exact modes.** On Unix, the umask removes bits from `CreateMode`
   of `FileOptions`, `DirOptions`, and `OpenOptions`, and from `DefaultFileMode`
   and `DefaultDirMode`. The doc comments say so, and `SetMode` sets an exact
   mode. An `ExactMode` option could set the mode on the open file with
-  `(*os.File).Chmod`. With `CreateIfNotExists` and no exclusive creation, an open
-  cannot tell whether it created the file, so it cannot decide whether to apply
-  the mode. `TempPathOptions` has no `CreateMode`, and `os.CreateTemp` creates
-  with 0o600.
+  `(*os.File).Chmod`. `openOwned` and `openWritable` tell a created file from
+  an existing one by creating it exclusively first and opening an existing file
+  again, so they know where to apply the mode. `TempPathOptions` has no
+  `CreateMode`, and `os.CreateTemp` creates with 0o600.
 - **Atomic replacement of a file.** `ReplaceBytes`, `ReplaceString`, and their
   `WithOptions` variants would replace a file so that readers see the old or the
   new content and a crash keeps one of them. A temporary file with a name that
@@ -103,17 +103,13 @@ asked.
   replaces a symlink at the target itself, breaks hard links, and drops extended
   attributes and ACLs. `writeBytes` and `copyFile` close the file without `Sync`,
   so their content is not on the disk yet when they return.
-- **Owner of a path.** `SetOwner`, `SetOwnerWithOptions` with
-  `OwnerOptions{NoFollow bool}`, and `FileInfo.Owner` would set and read the user
-  and group IDs. `os.Chown` and `os.Lchown` compile on every platform, and
-  `FileInfo.Owner` reads the fields `Uid` and `Gid` of `Sys()` by reflection, so
-  no per-platform code is needed. The error kind for an unsupported platform
-  cannot be named `unsupported` below `ErrWrongType`, because
-  `ErrUnsupportedType` has that code. Options of the creating functions could later take an owner, so a file
-  never exists with the wrong owner.
-- **Support of `os.Root`.** Operations relative to an open `os.Root` keep every
-  path inside the root, also through symlinks and "..". Wrapping them changes
-  the API below `Path` at its base, so it waits for a release of its own.
-  `Path.FS` wraps `os.DirFS`, which is no such boundary.
+- **Remaining support of `os.Root`.** `Root.SetMode`, `Root.SetTimes`, and
+  `Root.SetOwner` with `Root.SetUser` and `Root.SetGroup` keep the race of
+  `os.Root.Chmod`, `os.Root.Chtimes`, and `os.Root.Chown` on Unix. Opening the
+  entry through the root and calling `(*os.File).Chmod` or `(*os.File).Chown`
+  closes it, but an open for reading blocks on a FIFO and fails on a file
+  without read permission. `os.File` sets no times. The methods of `Root` are
+  written by hand, and a generator could derive them from the functions of the
+  host.
 - **Breaking changes.** go-pathlib is before v1. Breaking changes are
   acceptable and need no deprecation period.
