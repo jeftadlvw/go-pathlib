@@ -53,18 +53,14 @@ func osCreateErr(operation *ErrorKind, err error, path Path) error {
 
 // osLinkErr returns the error of a hard link at linkPath to target that
 // failed with err, an error of the operating system. A link across
-// filesystems or volumes becomes ErrCrossDevice with both paths, and an err
-// matching errors.ErrUnsupported becomes ErrUnsupported. Any other error is
-// returned as osCreateErr returns it for ErrCreate.
+// filesystems or volumes becomes ErrCrossDevice with both paths. Any other
+// error is returned as osCreateErr returns it for ErrCreate.
 func osLinkErr(err error, target, linkPath Path) error {
-	switch {
-	case errors.Is(err, crossDeviceErrno()):
+	if errors.Is(err, crossDeviceErrno()) {
 		return wrapErr(ErrCrossDevice, err, target, linkPath)
-	case errors.Is(err, errors.ErrUnsupported):
-		return wrapErr(ErrUnsupported, err, linkPath)
-	default:
-		return osCreateErr(ErrCreate, err, linkPath)
 	}
+
+	return osCreateErr(ErrCreate, err, linkPath)
 }
 
 // crossDeviceErrno returns the error number the operating system reports for
@@ -81,8 +77,9 @@ func crossDeviceErrno() syscall.Errno {
 	}
 }
 
-// osKind returns ErrNotExist, ErrExist, or ErrPermissionDenied when err matches
-// fs.ErrNotExist, fs.ErrExist, or fs.ErrPermission, and operation otherwise.
+// osKind returns ErrNotExist, ErrExist, ErrPermissionDenied, or ErrUnsupported
+// when err matches fs.ErrNotExist, fs.ErrExist, fs.ErrPermission, or
+// errors.ErrUnsupported, and operation otherwise.
 func osKind(operation *ErrorKind, err error) *ErrorKind {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -91,6 +88,8 @@ func osKind(operation *ErrorKind, err error) *ErrorKind {
 		return ErrExist
 	case errors.Is(err, fs.ErrPermission):
 		return ErrPermissionDenied
+	case errors.Is(err, errors.ErrUnsupported):
+		return ErrUnsupported
 	default:
 		return operation
 	}

@@ -138,8 +138,9 @@ the error.
 
 - **The most specific error kind.** Every error gets the most specific error
   kind the library knows. `osErr` turns an error of the operating system that
-  matches `fs.ErrNotExist`, `fs.ErrExist`, or `fs.ErrPermission` into
-  `ErrNotExist`, `ErrExist`, or `ErrPermissionDenied`. Any other error keeps
+  matches `fs.ErrNotExist`, `fs.ErrExist`, `fs.ErrPermission`, or
+  `errors.ErrUnsupported` into `ErrNotExist`, `ErrExist`,
+  `ErrPermissionDenied`, or `ErrUnsupported`. Any other error keeps
   the error kind of the operation, such as `ErrRead`. A check of the library
   that finds a missing or an existing path returns the same error kinds with
   `fs.ErrNotExist` or `fs.ErrExist` as the underlying error, such as

@@ -51,6 +51,15 @@ type FileOptions struct {
 	// for [os.OpenFile], so a umask of 0o077 creates 0o644 as 0o600.
 	// [SetMode] sets an exact mode.
 	CreateMode FileMode
+
+	// Owner selects the owner of a created file, as described in the doc of
+	// OwnerType. The zero value OwnerDefault keeps the owner the operating
+	// system gives the file.
+	Owner OwnerType
+
+	// CustomOwner is the owner of a created file with Owner set to
+	// OwnerCustom. Any other Owner requires the zero value.
+	CustomOwner Owner
 }
 
 // DirOptions configures the creation of a directory. The zero value creates a
@@ -75,26 +84,41 @@ type DirOptions struct {
 
 	// CreateAll creates missing parent directories as well.
 	CreateAll bool
+
+	// Owner selects the owner of a created directory, as described in the
+	// doc of OwnerType. With CreateAll, every directory the call creates
+	// gets it. The zero value OwnerDefault keeps the owner the operating
+	// system gives the directory.
+	Owner OwnerType
+
+	// CustomOwner is the owner of a created directory with Owner set to
+	// OwnerCustom. Any other Owner requires the zero value.
+	CustomOwner Owner
 }
 
 // DefaultFileOptions returns the options [CreateFile] uses. They create a new
-// file with [DefaultFileMode].
+// file with [DefaultFileMode] and the owner the operating system gives it.
 func DefaultFileOptions() FileOptions {
 	return FileOptions{
 		ExistOk:     false,
 		UpdateTimes: false,
 		CreateMode:  DefaultFileMode(),
+		Owner:       OwnerDefault,
+		CustomOwner: Owner{},
 	}
 }
 
 // DefaultDirOptions returns the options [MkDir] uses. They create a new
-// directory with [DefaultDirMode] in an existing parent directory.
+// directory with [DefaultDirMode] and the owner the operating system gives it
+// in an existing parent directory.
 func DefaultDirOptions() DirOptions {
 	return DirOptions{
 		ExistOk:     false,
 		UpdateTimes: false,
 		CreateMode:  DefaultDirMode(),
 		CreateAll:   false,
+		Owner:       OwnerDefault,
+		CustomOwner: Owner{},
 	}
 }
 
@@ -121,6 +145,10 @@ func CreateFile(path *Path) error {
 // FileOptions.UpdateTimes, its access and modification times are set to the
 // current time, as [SetTimes] does. An existing path that is no file returns
 // [ErrNotFile]. This includes a broken symlink, whose target is never created.
+//
+// FileOptions.Owner selects the owner of a created file, as described by
+// [OwnerType]. The supported platforms and the errors of setting an owner are
+// described by [Owner].
 //
 // A FileOptions.CreateMode with bits outside [ModePerm] and [ModeSpecial]
 // returns [ErrInvalidFileMode]. A missing parent directory returns
@@ -150,6 +178,10 @@ func MkDir(path *Path) error {
 // With DirOptions.UpdateTimes, its access and modification times are set to
 // the current time, as [SetTimes] does. An existing path that is no directory
 // returns [ErrNotDir]. This includes a broken symlink.
+//
+// DirOptions.Owner selects the owner of every created directory, as described
+// by [OwnerType]. The supported platforms and the errors of setting an owner
+// are described by [Owner].
 //
 // A DirOptions.CreateMode with bits outside [ModePerm] and [ModeSpecial]
 // returns [ErrInvalidFileMode]. A missing parent directory returns
@@ -241,6 +273,11 @@ func createFileWithOptions(fsys fileSystem, path *Path, options FileOptions) (bo
 		return false, err
 	}
 
+	owner, err := createOwner(options.Owner, options.CustomOwner, path)
+	if err != nil {
+		return false, err
+	}
+
 	check := func() (bool, error) {
 		isKind := func() bool { return isFile(fsys, path) }
 		return checkCreateTarget(fsys, path, isKind, options.ExistOk, options.UpdateTimes, ErrNotFile, ErrFileExist)
@@ -255,19 +292,14 @@ func createFileWithOptions(fsys fileSystem, path *Path, options FileOptions) (bo
 		options.CreateMode = DefaultFileMode()
 	}
 
-	// O_EXCL refuses a path created since the check, symlinks included, so an
-	// existing file is never truncated and no symlink target is created.
-	file, err := fsys.openFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, options.CreateMode)
+	file, created, err := openNewFile(fsys, path, options.CreateMode, check)
+	if err != nil || !created {
+		return false, err
+	}
+
+	err = owner.ownFile(fsys, file, path)
 	if err != nil {
-		// Another process may have created the path since the check. Checking
-		// again returns the same error as an existing path before the call.
-		if errors.Is(err, fs.ErrExist) {
-			found, checkErr := check()
-			if checkErr != nil || found {
-				return false, checkErr
-			}
-		}
-		return false, osCreateErr(ErrCreate, err, *path)
+		return false, err
 	}
 
 	err = file.Close()
@@ -286,6 +318,11 @@ func mkDirWithOptions(fsys fileSystem, path *Path, options DirOptions) (bool, er
 		return false, err
 	}
 
+	owner, err := createOwner(options.Owner, options.CustomOwner, path)
+	if err != nil {
+		return false, err
+	}
+
 	check := func() (bool, error) {
 		isKind := func() bool { return isDir(fsys, path) }
 		return checkCreateTarget(fsys, path, isKind, options.ExistOk, options.UpdateTimes, ErrNotDir, ErrDirExist)
@@ -300,25 +337,75 @@ func mkDirWithOptions(fsys fileSystem, path *Path, options DirOptions) (bool, er
 		options.CreateMode = DefaultDirMode()
 	}
 
+	// The directories are listed before their creation, so the owner is set
+	// on the directories the call creates alone.
+	created, err := owner.dirsToOwn(fsys, path, options.CreateAll)
+	if err != nil {
+		return false, err
+	}
+
+	made, err := makeDir(fsys, path, options, check)
+	if err != nil || !made {
+		return false, err
+	}
+
+	err = owner.ownDirs(fsys, created)
+	if err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// openNewFile creates the file path in fsys with mode and returns it open for
+// reading and writing, and reports whether it created it. O_EXCL refuses a
+// path created since the check, symlinks included, so an existing file is
+// never truncated and no symlink target is created. check checks the path
+// again after a creation that fails for an existing path, so the result
+// matches the one of an existing path before the call.
+func openNewFile(fsys fileSystem, path *Path, mode FileMode, check func() (bool, error)) (*os.File, bool, error) {
+	file, err := fsys.openFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
+	if err == nil {
+		return file, true, nil
+	}
+
+	// Another process may have created the path since the check.
+	if errors.Is(err, fs.ErrExist) {
+		found, checkErr := check()
+		if checkErr != nil || found {
+			return nil, false, checkErr
+		}
+	}
+
+	return nil, false, osCreateErr(ErrCreate, err, *path)
+}
+
+// makeDir creates the directory path in fsys with options.CreateMode, and its
+// missing parent directories with options.CreateAll, and reports whether it
+// created path. check checks the path again after a creation that fails for an
+// existing path, so the result matches the one of an existing path before the
+// call.
+func makeDir(fsys fileSystem, path *Path, options DirOptions, check func() (bool, error)) (bool, error) {
+	var err error
 	if options.CreateAll {
 		err = fsys.mkdirAll(path, options.CreateMode)
 	} else {
 		err = fsys.mkdir(path, options.CreateMode)
 	}
 
-	if err != nil {
-		// Another process may have created the path since the check. Checking
-		// again returns the same error as an existing path before the call.
-		if errors.Is(err, fs.ErrExist) {
-			found, checkErr := check()
-			if checkErr != nil || found {
-				return false, checkErr
-			}
-		}
-		return false, osCreateErr(ErrCreate, err, *path)
+	if err == nil {
+		return true, nil
 	}
 
-	return true, nil
+	// Another process may have created the path since the check.
+	if errors.Is(err, fs.ErrExist) {
+		found, checkErr := check()
+		if checkErr != nil || found {
+			return false, checkErr
+		}
+	}
+
+	return false, osCreateErr(ErrCreate, err, *path)
 }
 
 // createSymlink creates a symbolic link at symlinkPath in fsys that points to

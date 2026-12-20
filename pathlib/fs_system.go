@@ -71,6 +71,14 @@ type fileSystem interface {
 	// symbolic links.
 	chtimes(path *Path, accessTime, modTime time.Time) error
 
+	// chown sets the user and group IDs of path, following symbolic links. An
+	// ID of -1 stays unchanged.
+	chown(path *Path, uid, gid int) error
+
+	// lchown sets the user and group IDs of path without following symbolic
+	// links. An ID of -1 stays unchanged.
+	lchown(path *Path, uid, gid int) error
+
 	// base returns the absolute path that relative paths are resolved against.
 	base() (*Path, error)
 }
@@ -158,6 +166,16 @@ func (hostFS) chmod(path *Path, mode FileMode) error {
 // chtimes wraps os.Chtimes.
 func (hostFS) chtimes(path *Path, accessTime, modTime time.Time) error {
 	return os.Chtimes(path.String(), accessTime, modTime)
+}
+
+// chown wraps os.Chown.
+func (hostFS) chown(path *Path, uid, gid int) error {
+	return os.Chown(path.String(), uid, gid)
+}
+
+// lchown wraps os.Lchown.
+func (hostFS) lchown(path *Path, uid, gid int) error {
+	return os.Lchown(path.String(), uid, gid)
 }
 
 // base returns the working directory, or [ErrLookup] if it cannot be

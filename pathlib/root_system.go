@@ -210,6 +210,26 @@ func (r *rootFS) chtimes(path *Path, accessTime, modTime time.Time) error {
 	return r.err(r.handle.Chtimes(name, accessTime, modTime), path)
 }
 
+// chown wraps os.Root.Chown.
+func (r *rootFS) chown(path *Path, uid, gid int) error {
+	name, err := r.name(path)
+	if err != nil {
+		return err
+	}
+
+	return r.err(r.handle.Chown(name, uid, gid), path)
+}
+
+// lchown wraps os.Root.Lchown.
+func (r *rootFS) lchown(path *Path, uid, gid int) error {
+	name, err := r.name(path)
+	if err != nil {
+		return err
+	}
+
+	return r.err(r.handle.Lchown(name, uid, gid), path)
+}
+
 // base returns "/", the directory of the root as an absolute name, so
 // makeAbsolute needs no working directory.
 func (r *rootFS) base() (*Path, error) {

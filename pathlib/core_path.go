@@ -25,6 +25,7 @@
 //	│  ├─ filter                     ErrInvalidFilter
 //	│  ├─ file_mode                  ErrInvalidFileMode    (*FileModeError)
 //	│  ├─ open_mode                  ErrInvalidOpenMode    (*OpenModeError)
+//	│  ├─ owner                      ErrInvalidOwner
 //	│  └─ sql_value                  ErrInvalidSQLValue    (*SQLValueError)
 //	├─ rel_impossible                ErrRelImpossible
 //	│  └─ anchor_mismatch            ErrAnchorMismatch
@@ -58,6 +59,7 @@
 //	│  ├─ remove                     ErrRemove
 //	│  ├─ set_mode                   ErrSetMode
 //	│  ├─ set_times                  ErrSetTimes
+//	│  ├─ set_owner                  ErrSetOwner
 //	│  └─ close                      ErrClose
 //	└─ walk_interrupted              ErrWalkInterrupted
 package pathlib

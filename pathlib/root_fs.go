@@ -1,6 +1,6 @@
 // root_fs.go holds the filesystem operations of Root. They inspect, create,
-// and remove entries and links, set modes and times, copy, move, walk, and
-// glob.
+// and remove entries and links, set modes, times, and owners, copy, move,
+// walk, and glob.
 
 package pathlib
 
@@ -139,8 +139,11 @@ func (r *Root) CreateFile(name *Path) error {
 
 // CreateFileWithOptions creates an empty file name below the root with
 // options, as [CreateFileWithOptions] does. FileOptions.CreateMode loses its
-// special bits. A name outside the root returns [ErrOutsideRoot], and the
-// errors of CreateFileWithOptions apply.
+// special bits. FileOptions.Owner sets the owner of a created file through the
+// root.
+//
+// A name outside the root returns [ErrOutsideRoot], and the errors of
+// CreateFileWithOptions apply.
 func (r *Root) CreateFileWithOptions(name *Path, options FileOptions) (bool, error) {
 	return createFileWithOptions(r.fsys, name, options)
 }
@@ -153,8 +156,10 @@ func (r *Root) MkDir(name *Path) error {
 }
 
 // MkDirWithOptions creates the directory name below the root with options, as
-// [MkDirWithOptions] does. DirOptions.CreateMode loses its special bits. A
-// name outside the root returns [ErrOutsideRoot], and the errors of
+// [MkDirWithOptions] does. DirOptions.CreateMode loses its special bits.
+// DirOptions.Owner sets the owner of the created directories through the root.
+//
+// A name outside the root returns [ErrOutsideRoot], and the errors of
 // MkDirWithOptions apply.
 func (r *Root) MkDirWithOptions(name *Path, options DirOptions) (bool, error) {
 	return mkDirWithOptions(r.fsys, name, options)
@@ -258,6 +263,52 @@ func (r *Root) SetTimes(name *Path, accessTime, modTime time.Time) error {
 	return setTimes(r.fsys, name, accessTime, modTime)
 }
 
+// SetOwner sets the user and group IDs of name below the root to owner, as
+// [SetOwner] does. It wraps [os.Root.Chown] and follows symlinks. A name
+// outside the root returns [ErrOutsideRoot], and the errors of SetOwner apply.
+func (r *Root) SetOwner(name *Path, owner Owner) error {
+	return setOwner(r.fsys, name, owner, DefaultOwnerOptions())
+}
+
+// SetOwnerWithOptions sets the user and group IDs of name below the root to
+// owner with options, as [SetOwnerWithOptions] does. With
+// OwnerOptions.NoFollowSymlink, it wraps [os.Root.Lchown] and changes a
+// symlink itself. The errors of [Root.SetOwner] apply.
+func (r *Root) SetOwnerWithOptions(name *Path, owner Owner, options OwnerOptions) error {
+	return setOwner(r.fsys, name, owner, options)
+}
+
+// SetUser sets the user ID of name below the root to uid and keeps its group
+// ID, as [SetUser] does. It wraps [os.Root.Chown] and follows symlinks. A name
+// outside the root returns [ErrOutsideRoot], and the errors of SetUser apply.
+func (r *Root) SetUser(name *Path, uid int) error {
+	return setUser(r.fsys, name, uid, DefaultOwnerOptions())
+}
+
+// SetUserWithOptions sets the user ID of name below the root to uid with
+// options, as [SetUserWithOptions] does. With OwnerOptions.NoFollowSymlink,
+// it wraps [os.Root.Lchown] and changes a symlink itself. The errors of
+// [Root.SetUser] apply.
+func (r *Root) SetUserWithOptions(name *Path, uid int, options OwnerOptions) error {
+	return setUser(r.fsys, name, uid, options)
+}
+
+// SetGroup sets the group ID of name below the root to gid and keeps its user
+// ID, as [SetGroup] does. It wraps [os.Root.Chown] and follows symlinks. A
+// name outside the root returns [ErrOutsideRoot], and the errors of SetGroup
+// apply.
+func (r *Root) SetGroup(name *Path, gid int) error {
+	return setGroup(r.fsys, name, gid, DefaultOwnerOptions())
+}
+
+// SetGroupWithOptions sets the group ID of name below the root to gid with
+// options, as [SetGroupWithOptions] does. With OwnerOptions.NoFollowSymlink,
+// it wraps [os.Root.Lchown] and changes a symlink itself. The errors of
+// [Root.SetGroup] apply.
+func (r *Root) SetGroupWithOptions(name *Path, gid int, options OwnerOptions) error {
+	return setGroup(r.fsys, name, gid, options)
+}
+
 // Copy copies the entry source below the root to destination below the root, as
 // [Copy] does. A relative symlink target is rebased, so the copy points to the
 // same entry. A symlink target outside the root returns [ErrOutsideRoot]. An
@@ -267,7 +318,16 @@ func (r *Root) SetTimes(name *Path, accessTime, modTime time.Time) error {
 //
 // A name outside the root returns ErrOutsideRoot, and the errors of Copy apply.
 func (r *Root) Copy(source, destination *Path) error {
-	return copyEntry(r.fsys, source, destination)
+	return copyEntry(r.fsys, source, destination, DefaultCopyOptions())
+}
+
+// CopyWithOptions copies the entry source below the root to destination below
+// the root with options, as [CopyWithOptions] does. CopyOptions.PreserveOwner
+// sets the owners through the root.
+//
+// The errors of [Root.Copy] and CopyWithOptions apply.
+func (r *Root) CopyWithOptions(source, destination *Path, options CopyOptions) error {
+	return copyEntry(r.fsys, source, destination, options)
 }
 
 // CopyFromFS copies the file system fsys into the directory destination below
@@ -286,13 +346,22 @@ func (r *Root) CopyFromFS(fsys fs.FS, destination *Path) error {
 // [ErrOutsideRoot]. A name outside the root returns ErrOutsideRoot, and the
 // errors of Move apply.
 func (r *Root) Move(source, destination *Path) error {
-	return move(r.fsys, source, destination)
+	return move(r.fsys, source, destination, DefaultMoveOptions())
+}
+
+// MoveWithOptions moves the entry source below the root to destination below
+// the root with options, as [MoveWithOptions] does. MoveOptions.PreserveOwner
+// sets the owners through the root.
+//
+// The errors of [Root.Move] and MoveWithOptions apply.
+func (r *Root) MoveWithOptions(source, destination *Path, options MoveOptions) error {
+	return move(r.fsys, source, destination, options)
 }
 
 // Rename renames the entry source below the root to name in the same directory,
 // as [Rename] does. The errors of [Root.Move] apply.
 func (r *Root) Rename(source *Path, name string) error {
-	return move(r.fsys, source, source.Parent().JoinStrings(name))
+	return move(r.fsys, source, source.Parent().JoinStrings(name), DefaultMoveOptions())
 }
 
 // Walk calls walkFunc for every entry of dir, a directory below the root, as

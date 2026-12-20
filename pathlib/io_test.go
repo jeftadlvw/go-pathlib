@@ -19,6 +19,8 @@ func TestDefaultOpenOptions(t *testing.T) {
 	require.True(t, options.CreateIfNotExists, "default creation mismatch")
 	require.Equal(t, FileMode(0o644), options.CreateMode, "default create mode mismatch")
 	require.Equal(t, OpenReadWrite, options.OpenMode, "default open mode mismatch")
+	require.Equal(t, OwnerDefault, options.Owner, "default owner mismatch")
+	require.Equal(t, Owner{}, options.CustomOwner, "default custom owner mismatch")
 }
 
 func TestOpenFileWithOptions_ZeroValueIsReadOnly(t *testing.T) {
@@ -722,4 +724,243 @@ func TestAppendBytes_AppendsToExistingFile(t *testing.T) {
 	content, err := ReadFileToString(file)
 	require.NoError(t, err)
 	require.Equal(t, "old+new", content)
+}
+
+func TestWriteBytesWithOptions_Owner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Created file gets the owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		owner := Owner{UID: os.Geteuid(), GID: otherGroup(t, defaultGroup(t, dir))}
+		path := dir.JoinStrings("file.txt")
+		options := FileOptions{ExistOk: true, Owner: OwnerCustom, CustomOwner: owner}
+
+		_, err := WriteStringWithOptions(path, "content", options)
+		require.NoError(t, err)
+		require.Equal(t, owner, ownerOf(t, path))
+
+		content, err := ReadFileToString(path)
+		require.NoError(t, err)
+		require.Equal(t, "content", content)
+	})
+
+	t.Run("Existing file keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		file := writeTempFile(t, setupTempDir(t), "file.txt", "old")
+		owner := ownerOf(t, file)
+		options := FileOptions{
+			ExistOk:     true,
+			Owner:       OwnerCustom,
+			CustomOwner: Owner{UID: owner.UID, GID: otherGroup(t, owner.GID)},
+		}
+
+		_, err := WriteStringWithOptions(file, "new", options)
+		require.NoError(t, err)
+		require.Equal(t, owner, ownerOf(t, file))
+
+		content, err := ReadFileToString(file)
+		require.NoError(t, err)
+		require.Equal(t, "new", content)
+	})
+
+	t.Run("Denied owner removes the file", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+		skipAsSuperuser(t)
+
+		path := setupTempDir(t).JoinStrings("file.txt")
+		options := FileOptions{Owner: OwnerCustom, CustomOwner: Owner{UID: otherUser(), GID: os.Getegid()}}
+
+		_, err := WriteStringWithOptions(path, "content", options)
+		require.ErrorIs(t, err, ErrPermissionDenied)
+		requireLExists(t, false, path, "no file with another owner remains")
+	})
+
+	t.Run("Process owner is unsupported on Windows", func(t *testing.T) {
+		t.Parallel()
+
+		if !runningOnWindows {
+			t.Skip("the platform supports owners")
+		}
+
+		path := setupTempDir(t).JoinStrings("file.txt")
+
+		_, err := WriteStringWithOptions(path, "content", FileOptions{Owner: OwnerProcess})
+		require.ErrorIs(t, err, ErrUnsupported)
+		requireLExists(t, false, path)
+	})
+}
+
+func TestOpenFileWithOptions_Owner(t *testing.T) {
+	t.Parallel()
+
+	// customOptions returns options that create a file owned by the process
+	// and a group other than the one the operating system gives a file in dir.
+	customOptions := func(t *testing.T, dir *Path, openMode OpenMode) (OpenOptions, Owner) {
+		t.Helper()
+
+		owner := Owner{UID: os.Geteuid(), GID: otherGroup(t, defaultGroup(t, dir))}
+		options := OpenOptions{
+			CreateIfNotExists: true,
+			OpenMode:          openMode,
+			Owner:             OwnerCustom,
+			CustomOwner:       owner,
+		}
+		return options, owner
+	}
+
+	t.Run("Created file gets the owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		options, owner := customOptions(t, dir, OpenReadWrite)
+		path := dir.JoinStrings("file.txt")
+
+		file, err := OpenFileWithOptions(path, options)
+		require.NoError(t, err)
+		_, err = file.WriteString("content")
+		require.NoError(t, err)
+		require.NoError(t, file.Close())
+
+		require.Equal(t, owner, ownerOf(t, path))
+		content, err := ReadFileToString(path)
+		require.NoError(t, err)
+		require.Equal(t, "content", content)
+	})
+
+	t.Run("Created file opens read-only", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		options, owner := customOptions(t, dir, OpenRead)
+		path := dir.JoinStrings("file.txt")
+
+		file, err := OpenFileWithOptions(path, options)
+		require.NoError(t, err)
+		defer func() { _ = file.Close() }()
+
+		_, err = file.WriteString("content")
+		require.Error(t, err, "the file is open for reading alone")
+		require.Equal(t, owner, ownerOf(t, path))
+	})
+
+	t.Run("Existing file keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		file := writeTempFile(t, dir, "file.txt", "content")
+		owner := ownerOf(t, file)
+		options, _ := customOptions(t, dir, OpenReadWrite)
+		options.CustomOwner.GID = otherGroup(t, owner.GID)
+
+		opened, err := OpenFileWithOptions(file, options)
+		require.NoError(t, err)
+		require.NoError(t, opened.Close())
+		require.Equal(t, owner, ownerOf(t, file))
+	})
+
+	t.Run("Broken symlink creates no target", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		link := createTempSymlinkAbs(t, dir, "missing.txt", "link")
+		options, _ := customOptions(t, dir, OpenReadWrite)
+
+		_, err := OpenFileWithOptions(link, options)
+		require.ErrorIs(t, err, ErrNotExist)
+		requireLExists(t, false, dir.JoinStrings("missing.txt"), "the target is never created")
+	})
+
+	t.Run("Directory is no file", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		sub := createTempDir(t, dir, "sub")
+		options, _ := customOptions(t, dir, OpenRead)
+
+		_, err := OpenFileWithOptions(sub, options)
+		require.ErrorIs(t, err, ErrNotFile)
+	})
+
+	t.Run("Denied owner removes the file", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+		skipAsSuperuser(t)
+
+		path := setupTempDir(t).JoinStrings("file.txt")
+		options := OpenOptions{
+			CreateIfNotExists: true,
+			OpenMode:          OpenReadWrite,
+			Owner:             OwnerCustom,
+			CustomOwner:       Owner{UID: otherUser(), GID: os.Getegid()},
+		}
+
+		_, err := OpenFileWithOptions(path, options)
+		require.ErrorIs(t, err, ErrPermissionDenied)
+		requireLExists(t, false, path, "no file with another owner remains")
+	})
+
+	t.Run("Owner without creation opens an existing file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := setupTempDir(t)
+		file := writeTempFile(t, dir, "file.txt", "content")
+		options := OpenOptions{Owner: OwnerProcess}
+
+		opened, err := OpenFileWithOptions(file, options)
+		if runningOnWindows {
+			require.ErrorIs(t, err, ErrUnsupported, "OwnerProcess needs IDs of the process")
+			return
+		}
+		require.NoError(t, err)
+		require.NoError(t, opened.Close())
+
+		_, err = OpenFileWithOptions(dir.JoinStrings("missing.txt"), options)
+		require.ErrorIs(t, err, ErrNotExist)
+	})
+
+	t.Run("Invalid owner creates nothing", func(t *testing.T) {
+		t.Parallel()
+
+		for _, options := range []OpenOptions{
+			{CreateIfNotExists: true, Owner: OwnerDefault, CustomOwner: Owner{UID: 1, GID: 0}},
+			{CreateIfNotExists: true, Owner: OwnerType(7)},
+			{CreateIfNotExists: true, Owner: OwnerCustom, CustomOwner: Owner{UID: -1, GID: 0}},
+		} {
+			path := setupTempDir(t).JoinStrings("file.txt")
+
+			_, err := OpenFileWithOptions(path, options)
+			require.ErrorIs(t, err, ErrInvalidOwner, options)
+			requireLExists(t, false, path)
+		}
+	})
+
+	t.Run("Unsupported on Windows", func(t *testing.T) {
+		t.Parallel()
+
+		if !runningOnWindows {
+			t.Skip("the platform supports owners")
+		}
+
+		for _, options := range []OpenOptions{
+			{CreateIfNotExists: true, OpenMode: OpenReadWrite, Owner: OwnerProcess},
+			{CreateIfNotExists: true, OpenMode: OpenReadWrite, Owner: OwnerCustom},
+		} {
+			path := setupTempDir(t).JoinStrings("file.txt")
+
+			_, err := OpenFileWithOptions(path, options)
+			require.ErrorIs(t, err, ErrUnsupported, options)
+			requireLExists(t, false, path, "nothing remains")
+		}
+	})
 }

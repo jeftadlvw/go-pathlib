@@ -8,11 +8,11 @@ package pathlib
 // the underlying error of the PathError.
 //
 // A failed call to the operating system returns the most specific error kind
-// the library knows. An error matching [fs.ErrNotExist], [fs.ErrExist], or
-// [fs.ErrPermission] returns ErrNotExist, ErrExist, or ErrPermissionDenied. A
-// missing parent directory of a created path returns ErrParentNotExist. Any
-// other error returns the error kind of the operation, which is a member of the
-// [ErrOperation] group.
+// the library knows. An error matching [fs.ErrNotExist], [fs.ErrExist],
+// [fs.ErrPermission], or [errors.ErrUnsupported] returns ErrNotExist, ErrExist,
+// ErrPermissionDenied, or ErrUnsupported. A missing parent directory of a
+// created path returns ErrParentNotExist. Any other error returns the error
+// kind of the operation, which is a member of the [ErrOperation] group.
 var (
 	// ErrInvalidFilter is returned when [GlobOptions].Filter holds an unknown
 	// value. It is a member of the [ErrInvalid] group.
@@ -23,6 +23,13 @@ var (
 	// the mode of [SetMode]. It is a member of the ErrInvalid group. Its cause
 	// is a *[FileModeError].
 	ErrInvalidFileMode = defineError(ErrInvalid, "file_mode", "file mode has bits outside ModePerm and ModeSpecial")
+
+	// ErrInvalidOwner is returned when an owner passed to the library is
+	// rejected. This is a user or group ID outside 0 to 4294967294, an unknown
+	// [OwnerType], or a CustomOwner of [FileOptions], [DirOptions], or
+	// [OpenOptions] other than the zero value without [OwnerCustom]. It is a
+	// member of the ErrInvalid group.
+	ErrInvalidOwner = defineError(ErrInvalid, "owner", "invalid owner")
 
 	// ErrNotExist is returned when a required path does not exist, whether a
 	// check of the library or the operating system found it. Match it with
@@ -92,8 +99,9 @@ var (
 
 	// ErrUnsupported is returned when the filesystem or the operating system
 	// does not support an operation, such as a hard link on a filesystem
-	// without hard links or a [Root] on js. The underlying error matches
-	// [errors.ErrUnsupported].
+	// without hard links, a [Root] on js, or the owner of a path on Windows.
+	// Any operation returns it where the operating system reports an error
+	// matching [errors.ErrUnsupported], and the underlying error matches it.
 	ErrUnsupported = defineError(ErrPathlib, "unsupported", "operation is not supported")
 
 	// ErrStat is returned when a path could not be stat'ed. It is a member of
@@ -137,10 +145,14 @@ var (
 	// path could not be changed. It is a member of the ErrOperation group.
 	ErrSetTimes = defineError(ErrOperation, "set_times", "could not set times")
 
+	// ErrSetOwner is returned when the user or group ID of a path could not
+	// be changed. It is a member of the ErrOperation group.
+	ErrSetOwner = defineError(ErrOperation, "set_owner", "could not set owner")
+
 	// ErrWalkInterrupted is returned when an error of the walk callback or a
 	// done context interrupts a walk. Its cause is that error, unchanged, so
 	// [errors.Unwrap] returns it. An error of the callback can hold another
-	// error of the library. errors.Is and [errors.AsType] then search it as well
-	// and return the outermost match, ErrWalkInterrupted, first.
+	// error of the library. errors.Is and [errors.AsType] then search it as
+	// well and return the outermost match, ErrWalkInterrupted, first.
 	ErrWalkInterrupted = defineError(ErrPathlib, "walk_interrupted", "walk interrupted")
 )

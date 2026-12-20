@@ -878,6 +878,92 @@ func TestRoot_ModesAndTimes(t *testing.T) {
 	require.True(t, info.ModTime().Equal(modTime))
 }
 
+func TestRoot_Owner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Unsupported on Windows", func(t *testing.T) {
+		t.Parallel()
+
+		if !runningOnWindows {
+			t.Skip("the platform supports owners")
+		}
+
+		root, dir := setupRoot(t)
+		writeTempFile(t, dir, "file.txt", "")
+		file := NewPathFromPosix("file.txt")
+
+		require.ErrorIs(t, root.SetOwner(file, Owner{}), ErrUnsupported)
+		require.ErrorIs(t, root.SetUser(file, 0), ErrUnsupported)
+		require.ErrorIs(t, root.SetGroup(file, 0), ErrUnsupported)
+
+		_, err := root.CreateFileWithOptions(NewPathFromPosix("new.txt"), FileOptions{Owner: OwnerProcess})
+		require.ErrorIs(t, err, ErrUnsupported)
+		require.ErrorIs(t, root.CopyWithOptions(file, NewPathFromPosix("copy"), CopyOptions{PreserveOwner: true}), ErrUnsupported)
+	})
+
+	t.Run("Owners change through the root", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root, dir := setupRoot(t)
+		writeTempFile(t, dir, "file.txt", "")
+		createTempSymlinkRel(t, dir, "file.txt", "link")
+		file, link := NewPathFromPosix("file.txt"), NewPathFromPosix("link")
+		owner := ownerOf(t, dir.JoinStrings("file.txt"))
+		group := otherGroup(t, owner.GID)
+		noFollow := OwnerOptions{NoFollowSymlink: true}
+
+		require.NoError(t, root.SetOwner(file, owner))
+		require.NoError(t, root.SetUser(file, owner.UID))
+		require.NoError(t, root.SetGroup(file, group))
+		require.Equal(t, Owner{UID: owner.UID, GID: group}, ownerOf(t, dir.JoinStrings("file.txt")))
+
+		require.NoError(t, root.SetGroupWithOptions(link, group, noFollow))
+		linkOwner := ownerOf(t, dir.JoinStrings("link"))
+		require.Equal(t, group, linkOwner.GID)
+		require.NoError(t, root.SetOwnerWithOptions(link, linkOwner, noFollow))
+		require.NoError(t, root.SetUserWithOptions(link, linkOwner.UID, noFollow))
+
+		require.ErrorIs(t, root.SetOwner(NewPathFromPosix("../file.txt"), owner), ErrOutsideRoot)
+		require.ErrorIs(t, root.SetGroup(file, -1), ErrInvalidOwner)
+	})
+
+	t.Run("Created and copied entries get their owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root, dir := setupRoot(t)
+		process := Owner{UID: os.Geteuid(), GID: os.Getegid()}
+
+		_, err := root.CreateFileWithOptions(NewPathFromPosix("file.txt"), FileOptions{Owner: OwnerProcess})
+		require.NoError(t, err)
+		require.Equal(t, process, ownerOf(t, dir.JoinStrings("file.txt")))
+
+		_, err = root.MkDirWithOptions(NewPathFromPosix("a/b"), DirOptions{CreateAll: true, Owner: OwnerProcess})
+		require.NoError(t, err)
+		require.Equal(t, process, ownerOf(t, dir.JoinStrings("a")))
+		require.Equal(t, process, ownerOf(t, dir.JoinStrings("a/b")))
+
+		_, err = root.WriteStringWithOptions(NewPathFromPosix("written.txt"), "content", FileOptions{Owner: OwnerProcess})
+		require.NoError(t, err)
+		require.Equal(t, process, ownerOf(t, dir.JoinStrings("written.txt")))
+
+		openOptions := OpenOptions{CreateIfNotExists: true, OpenMode: OpenReadWrite, Owner: OwnerProcess}
+		opened, err := root.OpenFileWithOptions(NewPathFromPosix("opened.txt"), openOptions)
+		require.NoError(t, err)
+		require.NoError(t, opened.Close())
+		require.Equal(t, process, ownerOf(t, dir.JoinStrings("opened.txt")))
+
+		group := otherGroup(t, defaultGroup(t, dir))
+		require.NoError(t, root.SetGroup(NewPathFromPosix("file.txt"), group))
+		require.NoError(t, root.CopyWithOptions(NewPathFromPosix("file.txt"), NewPathFromPosix("copy.txt"), CopyOptions{PreserveOwner: true}))
+		require.Equal(t, group, ownerOf(t, dir.JoinStrings("copy.txt")).GID)
+
+		require.NoError(t, root.MoveWithOptions(NewPathFromPosix("copy.txt"), NewPathFromPosix("moved.txt"), MoveOptions{PreserveOwner: true}))
+		require.Equal(t, group, ownerOf(t, dir.JoinStrings("moved.txt")).GID)
+	})
+}
+
 func TestRoot_CopyMoveRemove(t *testing.T) {
 	t.Parallel()
 

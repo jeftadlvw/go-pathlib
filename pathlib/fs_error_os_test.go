@@ -20,6 +20,7 @@ func TestOsErr(t *testing.T) {
 		{"Missing path", &fs.PathError{Op: "open", Path: "a", Err: fs.ErrNotExist}, ErrNotExist},
 		{"Existing path", &fs.PathError{Op: "open", Path: "a", Err: fs.ErrExist}, ErrExist},
 		{"Denied access", &fs.PathError{Op: "open", Path: "a", Err: fs.ErrPermission}, ErrPermissionDenied},
+		{"Unsupported operation", &fs.PathError{Op: "chown", Path: "a", Err: errors.ErrUnsupported}, ErrUnsupported},
 		{"Any other error", &fs.PathError{Op: "read", Path: "a", Err: errSimulated}, ErrRead},
 	}
 
@@ -57,6 +58,7 @@ func TestOsCreateErr(t *testing.T) {
 		{"Missing parent directory", &fs.PathError{Op: "open", Path: "a/b", Err: fs.ErrNotExist}, ErrParentNotExist},
 		{"Existing path", &fs.PathError{Op: "open", Path: "a/b", Err: fs.ErrExist}, ErrExist},
 		{"Denied access", &fs.PathError{Op: "open", Path: "a/b", Err: fs.ErrPermission}, ErrPermissionDenied},
+		{"Unsupported operation", &fs.PathError{Op: "open", Path: "a/b", Err: errors.ErrUnsupported}, ErrUnsupported},
 		{"Any other error", &fs.PathError{Op: "open", Path: "a/b", Err: errSimulated}, ErrCreate},
 	}
 

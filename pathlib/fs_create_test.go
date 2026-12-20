@@ -815,3 +815,173 @@ func requireHardLinked(t *testing.T, target, linkPath *Path) {
 	require.NoError(t, err)
 	require.Equal(t, "changed", content, "a write through the link shows through the target")
 }
+
+func TestCreateFileWithOptions_Owner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Process owner", func(t *testing.T) {
+		t.Parallel()
+
+		path := setupTempDir(t).JoinStrings("file.txt")
+		created, err := CreateFileWithOptions(path, FileOptions{Owner: OwnerProcess})
+		if runningOnWindows {
+			require.ErrorIs(t, err, ErrUnsupported)
+			require.False(t, created)
+			requireLExists(t, false, path)
+			return
+		}
+
+		require.NoError(t, err)
+		require.True(t, created)
+		require.Equal(t, Owner{UID: os.Geteuid(), GID: os.Getegid()}, ownerOf(t, path))
+	})
+
+	t.Run("Custom owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		owner := Owner{UID: os.Geteuid(), GID: otherGroup(t, defaultGroup(t, dir))}
+		path := dir.JoinStrings("file.txt")
+
+		created, err := CreateFileWithOptions(path, FileOptions{Owner: OwnerCustom, CustomOwner: owner})
+		require.NoError(t, err)
+		require.True(t, created)
+		require.Equal(t, owner, ownerOf(t, path))
+	})
+
+	t.Run("Denied owner removes the file", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+		skipAsSuperuser(t)
+
+		path := setupTempDir(t).JoinStrings("file.txt")
+		owner := Owner{UID: otherUser(), GID: os.Getegid()}
+
+		created, err := CreateFileWithOptions(path, FileOptions{Owner: OwnerCustom, CustomOwner: owner})
+		require.ErrorIs(t, err, ErrPermissionDenied)
+		require.False(t, created)
+		requireLExists(t, false, path, "no file with another owner remains")
+	})
+
+	t.Run("Existing file keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		file := writeTempFile(t, setupTempDir(t), "file.txt", "content")
+		owner := ownerOf(t, file)
+		options := FileOptions{
+			ExistOk:     true,
+			Owner:       OwnerCustom,
+			CustomOwner: Owner{UID: owner.UID, GID: otherGroup(t, owner.GID)},
+		}
+
+		created, err := CreateFileWithOptions(file, options)
+		require.NoError(t, err)
+		require.False(t, created)
+		require.Equal(t, owner, ownerOf(t, file))
+	})
+
+	t.Run("Invalid owner creates nothing", func(t *testing.T) {
+		t.Parallel()
+
+		for _, options := range []FileOptions{
+			{Owner: OwnerDefault, CustomOwner: Owner{UID: 1, GID: 0}},
+			{Owner: OwnerProcess, CustomOwner: Owner{UID: 0, GID: 1}},
+			{Owner: OwnerType(7)},
+			{Owner: OwnerCustom, CustomOwner: Owner{UID: -1, GID: 0}},
+			{Owner: OwnerCustom, CustomOwner: Owner{UID: 0, GID: -1}},
+		} {
+			path := setupTempDir(t).JoinStrings("file.txt")
+
+			created, err := CreateFileWithOptions(path, options)
+			require.ErrorIs(t, err, ErrInvalidOwner, options)
+			require.False(t, created)
+			requireLExists(t, false, path)
+		}
+	})
+}
+
+func TestMkDirWithOptions_Owner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Process owner", func(t *testing.T) {
+		t.Parallel()
+
+		path := setupTempDir(t).JoinStrings("dir")
+		created, err := MkDirWithOptions(path, DirOptions{Owner: OwnerProcess})
+		if runningOnWindows {
+			require.ErrorIs(t, err, ErrUnsupported)
+			require.False(t, created)
+			requireLExists(t, false, path)
+			return
+		}
+
+		require.NoError(t, err)
+		require.True(t, created)
+		require.Equal(t, Owner{UID: os.Geteuid(), GID: os.Getegid()}, ownerOf(t, path))
+	})
+
+	t.Run("Every created directory gets the owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		dir := setupTempDir(t)
+		dirOwner := ownerOf(t, dir)
+		owner := Owner{UID: os.Geteuid(), GID: otherGroup(t, defaultGroup(t, dir))}
+		options := DirOptions{CreateAll: true, Owner: OwnerCustom, CustomOwner: owner}
+
+		created, err := MkDirWithOptions(dir.JoinStrings("a", "b", "c"), options)
+		require.NoError(t, err)
+		require.True(t, created)
+
+		for _, name := range []string{"a", "a/b", "a/b/c"} {
+			require.Equal(t, owner, ownerOf(t, dir.JoinStrings(name)), name)
+		}
+		require.Equal(t, dirOwner, ownerOf(t, dir), "an existing parent keeps its owner")
+	})
+
+	t.Run("Denied owner removes the created directories", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+		skipAsSuperuser(t)
+
+		dir := setupTempDir(t)
+		owner := Owner{UID: otherUser(), GID: os.Getegid()}
+		options := DirOptions{CreateAll: true, Owner: OwnerCustom, CustomOwner: owner}
+
+		created, err := MkDirWithOptions(dir.JoinStrings("a", "b"), options)
+		require.ErrorIs(t, err, ErrPermissionDenied)
+		require.False(t, created)
+		requireLExists(t, false, dir.JoinStrings("a"), "no directory with another owner remains")
+	})
+
+	t.Run("Existing directory keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		existing := createTempDir(t, setupTempDir(t), "dir")
+		owner := ownerOf(t, existing)
+		options := DirOptions{
+			ExistOk:     true,
+			Owner:       OwnerCustom,
+			CustomOwner: Owner{UID: owner.UID, GID: otherGroup(t, owner.GID)},
+		}
+
+		created, err := MkDirWithOptions(existing, options)
+		require.NoError(t, err)
+		require.False(t, created)
+		require.Equal(t, owner, ownerOf(t, existing))
+	})
+
+	t.Run("Invalid owner creates nothing", func(t *testing.T) {
+		t.Parallel()
+
+		path := setupTempDir(t).JoinStrings("dir")
+
+		created, err := MkDirWithOptions(path, DirOptions{Owner: OwnerType(7)})
+		require.ErrorIs(t, err, ErrInvalidOwner)
+		require.False(t, created)
+		requireLExists(t, false, path)
+	})
+}

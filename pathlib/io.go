@@ -26,16 +26,28 @@ type OpenOptions struct {
 
 	// OpenMode is the mode the file is opened in. The zero value is OpenRead.
 	OpenMode OpenMode
+
+	// Owner selects the owner of a file that CreateIfNotExists creates, as
+	// described in the doc of OwnerType. The zero value OwnerDefault keeps the
+	// owner the operating system gives the file. OwnerProcess and OwnerCustom
+	// never create the target of a broken symlink.
+	Owner OwnerType
+
+	// CustomOwner is the owner of a created file with Owner set to
+	// OwnerCustom. Any other Owner requires the zero value.
+	CustomOwner Owner
 }
 
 // DefaultOpenOptions returns the options [OpenFile] uses. They open a file
 // with [OpenReadWrite], which keeps its content, and create a missing one with
-// mode 0o644.
+// mode 0o644 and the owner the operating system gives it.
 func DefaultOpenOptions() OpenOptions {
 	return OpenOptions{
 		CreateIfNotExists: true,
 		CreateMode:        defaultOpenCreateMode,
 		OpenMode:          OpenReadWrite,
+		Owner:             OwnerDefault,
+		CustomOwner:       Owner{},
 	}
 }
 
@@ -56,6 +68,13 @@ func OpenFile(path *Path) (*os.File, error) {
 // OpenFileWithOptions opens the file at path with options. The caller closes
 // the returned file. Closing does not write the content to the disk. Call
 // (*os.File).Sync before for that.
+//
+// OpenOptions.Owner selects the owner of a file that
+// OpenOptions.CreateIfNotExists creates, as described by [OwnerType]. The file
+// is then created exclusively first and an existing file opened again, so the
+// open knows whether it created the file. A broken symlink then returns
+// [ErrNotExist], and its target is never created. The supported platforms and
+// the errors of setting an owner are described by [Owner].
 //
 // An OpenOptions.CreateMode with bits outside [ModePerm] and [ModeSpecial]
 // returns [ErrInvalidFileMode], and an OpenOptions.OpenMode that is no
@@ -119,6 +138,10 @@ func WriteString(path *Path, data string) (int, error) {
 // returns [ErrNotFile]. This includes a broken symlink, whose target is never
 // created.
 //
+// FileOptions.Owner selects the owner of a created file, as described by
+// [OwnerType]. The supported platforms and the errors of setting an owner are
+// described by [Owner].
+//
 // A FileOptions.CreateMode with bits outside [ModePerm] and [ModeSpecial]
 // returns [ErrInvalidFileMode]. A missing parent directory returns
 // [ErrParentNotExist], and denied access returns [ErrPermissionDenied]. Any
@@ -176,22 +199,19 @@ func openFileWithOptions(fsys fileSystem, path *Path, options OpenOptions) (*os.
 		return nil, openModeErr(options.OpenMode, *path)
 	}
 
-	if options.CreateIfNotExists {
-		if flags == os.O_RDONLY && runningOnWindows {
-			// On Windows, O_CREATE|O_RDONLY either fails for existing read-only
-			// files (O_CREATE requires write access) or returns a writable
-			// handle for new files. Separate creation from opening to guarantee
-			// a read-only handle.
-			err = createIfMissing(fsys, path, options.CreateMode)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			flags |= os.O_CREATE
-		}
+	owner, err := createOwner(options.Owner, options.CustomOwner, path)
+	if err != nil {
+		return nil, err
 	}
 
-	return openNonDir(fsys, path, flags, options.CreateMode)
+	switch {
+	case !options.CreateIfNotExists:
+		return openNonDir(fsys, path, flags, options.CreateMode)
+	case owner.set:
+		return openOwned(fsys, path, flags, options.CreateMode, owner)
+	default:
+		return openOrCreate(fsys, path, flags, options.CreateMode)
+	}
 }
 
 // readFile returns the content of the file at path in fsys, as [ReadFile]
@@ -214,6 +234,11 @@ func writeBytes(fsys fileSystem, path *Path, data []byte, flag int, options File
 		return 0, err
 	}
 
+	owner, err := createOwner(options.Owner, options.CustomOwner, path)
+	if err != nil {
+		return 0, err
+	}
+
 	err = checkWritable(fsys, path, options.ExistOk)
 	if err != nil {
 		return 0, err
@@ -223,23 +248,18 @@ func writeBytes(fsys fileSystem, path *Path, data []byte, flag int, options File
 		options.CreateMode = DefaultFileMode()
 	}
 
-	flag |= os.O_WRONLY | os.O_CREATE
-	if !options.ExistOk {
-		// O_EXCL refuses a path created since the check, symlinks included.
-		flag |= os.O_EXCL
+	file, created, err := openWritable(fsys, path, flag, options.CreateMode, options.ExistOk)
+	if err != nil {
+		return 0, err
 	}
 
-	file, err := fsys.openFile(path, flag, options.CreateMode)
+	if !created {
+		owner = entryOwner{}
+	}
+
+	err = owner.ownFile(fsys, file, path)
 	if err != nil {
-		// Another process may have created the path since the check. Checking
-		// again returns the same error as an existing path before the call.
-		if errors.Is(err, fs.ErrExist) {
-			checkErr := checkWritable(fsys, path, options.ExistOk)
-			if checkErr != nil {
-				return 0, checkErr
-			}
-		}
-		return 0, osCreateErr(ErrOpen, err, *path)
+		return 0, err
 	}
 
 	n, err := file.Write(data)
@@ -257,6 +277,47 @@ func writeBytes(fsys fileSystem, path *Path, data []byte, flag int, options File
 	}
 
 	return n, nil
+}
+
+// openOrCreate opens the file at path in fsys with flag, as openNonDir does,
+// and creates a missing one with perm.
+func openOrCreate(fsys fileSystem, path *Path, flag int, perm FileMode) (*os.File, error) {
+	if flag != os.O_RDONLY || !runningOnWindows {
+		return openNonDir(fsys, path, flag|os.O_CREATE, perm)
+	}
+
+	// On Windows, O_CREATE|O_RDONLY either fails for existing read-only files
+	// (O_CREATE requires write access) or returns a writable handle for new
+	// files. Separate creation from opening to guarantee a read-only handle.
+	err := createIfMissing(fsys, path, perm)
+	if err != nil {
+		return nil, err
+	}
+
+	return openNonDir(fsys, path, flag, perm)
+}
+
+// openOwned opens the file at path in fsys with flag, as openNonDir does, and
+// creates a missing one with perm and owner. It creates the file exclusively
+// first, so it knows whether it created the file, and opens an existing file
+// again without os.O_CREATE. O_EXCL refuses a symlink, so a broken symlink
+// returns [ErrNotExist] and its target is never created. The errors of
+// entryOwner.ownFile apply to a created file.
+func openOwned(fsys fileSystem, path *Path, flag int, perm FileMode, owner entryOwner) (*os.File, error) {
+	file, err := fsys.openFile(path, flag|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, osCreateErr(ErrOpen, err, *path)
+		}
+		return openNonDir(fsys, path, flag, perm)
+	}
+
+	err = owner.ownFile(fsys, file, path)
+	if err != nil {
+		return nil, err
+	}
+
+	return file, nil
 }
 
 // createIfMissing creates an empty file with permission perm at path in fsys if
@@ -306,6 +367,41 @@ func openNonDir(fsys fileSystem, path *Path, flag int, perm FileMode) (*os.File,
 	}
 
 	return file, nil
+}
+
+// openWritable opens the file at path in fsys for writing with the additional
+// flag and reports whether it created the file. A missing file is created
+// with mode. O_EXCL refuses a path created since the check, symlinks included.
+// With existOk, an existing file is opened again without os.O_CREATE, so a
+// created file is told apart from an existing one.
+//
+// A path created since the check returns the errors of checkWritable, and any
+// other failure the error of osCreateErr for [ErrOpen].
+func openWritable(fsys fileSystem, path *Path, flag int, mode FileMode, existOk bool) (*os.File, bool, error) {
+	flag |= os.O_WRONLY
+
+	file, err := fsys.openFile(path, flag|os.O_CREATE|os.O_EXCL, mode)
+	if err == nil {
+		return file, true, nil
+	}
+
+	if existOk && errors.Is(err, fs.ErrExist) {
+		file, err = fsys.openFile(path, flag, mode)
+		if err == nil {
+			return file, false, nil
+		}
+	}
+
+	// Another process may have created the path since the check. Checking
+	// again returns the same error as an existing path before the call.
+	if errors.Is(err, fs.ErrExist) {
+		checkErr := checkWritable(fsys, path, existOk)
+		if checkErr != nil {
+			return nil, false, checkErr
+		}
+	}
+
+	return nil, false, osCreateErr(ErrOpen, err, *path)
 }
 
 // checkWritable checks that path in fsys can be written with the ExistOk

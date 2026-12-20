@@ -19,7 +19,8 @@ func (r *Root) OpenFile(name *Path) (*os.File, error) {
 
 // OpenFileWithOptions opens the file name below the root with options, as
 // [OpenFileWithOptions] does. OpenOptions.CreateMode loses its special bits.
-// The caller closes the returned file.
+// OpenOptions.Owner sets the owner of a created file through the root. The
+// caller closes the returned file.
 //
 // A name outside the root returns [ErrOutsideRoot], and the errors of
 // OpenFileWithOptions apply.
@@ -56,8 +57,11 @@ func (r *Root) WriteString(name *Path, data string) (int, error) {
 
 // WriteBytesWithOptions writes data to the file name below the root with
 // options, as [WriteBytesWithOptions] does. FileOptions.CreateMode loses its
-// special bits. A name outside the root returns [ErrOutsideRoot], and the
-// errors of WriteBytesWithOptions apply.
+// special bits. FileOptions.Owner sets the owner of a created file through the
+// root.
+//
+// A name outside the root returns [ErrOutsideRoot], and the errors of
+// WriteBytesWithOptions apply.
 func (r *Root) WriteBytesWithOptions(name *Path, data []byte, options FileOptions) (int, error) {
 	return writeBytes(r.fsys, name, data, os.O_TRUNC, options)
 }

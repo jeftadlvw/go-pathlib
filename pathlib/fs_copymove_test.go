@@ -864,7 +864,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.NoError(t, err)
 		require.True(t, moved)
 		requireLExists(t, false, src)
@@ -888,7 +888,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.NoError(t, err)
 		require.True(t, moved)
 
@@ -906,7 +906,7 @@ func TestMoveEntry(t *testing.T) {
 		info, err := os.Lstat(src.String())
 		require.NoError(t, err)
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.NoError(t, err)
 		require.True(t, moved)
 		requireLExists(t, false, src)
@@ -928,7 +928,7 @@ func TestMoveEntry(t *testing.T) {
 		// appears in between reaches moveEntry.
 		dst := writeTempFile(t, root, "dst.txt", "old")
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.ErrorIs(t, err, ErrExist)
 		require.False(t, moved)
 		require.True(t, src.IsFile(), "the source is left in place")
@@ -947,7 +947,7 @@ func TestMoveEntry(t *testing.T) {
 		require.NoError(t, err)
 		dst := writeTempFile(t, root, "dst.txt", "old")
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.ErrorIs(t, err, ErrExist)
 		require.False(t, moved)
 		require.True(t, src.IsSymlink(), "the source is left in place")
@@ -973,10 +973,200 @@ func TestMoveEntry(t *testing.T) {
 		require.NoError(t, os.Chmod(dir.String(), 0o555))       //nolint:gosec // The test needs a read-only directory.
 		t.Cleanup(func() { _ = os.Chmod(dir.String(), 0o755) }) //nolint:gosec // Fixtures use common permissions.
 
-		moved, err := moveEntry(hostFS{}, src, dst, info)
+		moved, err := moveEntry(hostFS{}, src, dst, info, DefaultMoveOptions())
 		require.ErrorIs(t, err, ErrPermissionDenied)
 		require.False(t, moved)
 		requireLExists(t, false, dst, "the new name is removed again")
 		require.True(t, src.IsFile(), "the source is left in place")
+	})
+}
+
+// crossDeviceFS is the fileSystem of the host whose hard links and renames
+// fail, as they fail across filesystems, so a move copies.
+type crossDeviceFS struct {
+	hostFS
+}
+
+// link fails as a hard link across filesystems fails.
+func (crossDeviceFS) link(_, _ *Path) error {
+	return errSimulated
+}
+
+// rename fails as a rename across filesystems fails.
+func (crossDeviceFS) rename(_, _ *Path) error {
+	return errSimulated
+}
+
+// setGroupOfTree sets the group of the entries below root at names to group,
+// without following symlinks.
+func setGroupOfTree(t *testing.T, root *Path, names []string, group int) {
+	t.Helper()
+
+	for _, name := range names {
+		require.NoError(t, SetGroupWithOptions(root.JoinStrings(name), group, OwnerOptions{NoFollowSymlink: true}))
+	}
+}
+
+func TestCopyWithOptions_PreserveOwner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Every entry keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root := setupTempDir(t)
+		src := createTempDir(t, root, "src")
+		writeTempFile(t, root, "src/file.txt", "content")
+		createTempDir(t, root, "src/sub")
+		createTempSymlinkAbs(t, root, "src/file.txt", "src/link")
+
+		names := []string{"", "file.txt", "sub", "link"}
+		setGroupOfTree(t, src, names, otherGroup(t, defaultGroup(t, root)))
+
+		dst := root.JoinStrings("dst")
+		require.NoError(t, CopyWithOptions(src, dst, CopyOptions{PreserveOwner: true}))
+
+		for _, name := range names {
+			require.Equal(t, ownerOf(t, src.JoinStrings(name)), ownerOf(t, dst.JoinStrings(name)), name)
+		}
+	})
+
+	t.Run("Setgid bit stays", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root := setupTempDir(t)
+		file := writeTempFile(t, root, "file.txt", "content")
+		require.NoError(t, SetGroup(file, os.Getegid()))
+		require.NoError(t, SetMode(file, ModeSetgid|0o755))
+
+		info, err := file.Stat()
+		require.NoError(t, err)
+		if info.Mode()&ModeSetgid == 0 {
+			t.Skip("the filesystem keeps no setgid bit")
+		}
+
+		plain, preserved := root.JoinStrings("plain"), root.JoinStrings("preserved")
+		require.NoError(t, Copy(file, plain))
+		require.NoError(t, CopyWithOptions(file, preserved, CopyOptions{PreserveOwner: true}))
+
+		plainInfo, err := plain.Stat()
+		require.NoError(t, err)
+		preservedInfo, err := preserved.Stat()
+		require.NoError(t, err)
+		require.Equal(t, plainInfo.Mode(), preservedInfo.Mode(), "the change of the owner keeps the mode")
+	})
+
+	t.Run("Denied owner removes the entry", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+		skipAsSuperuser(t)
+
+		// A file of the system belongs to the superuser.
+		source := NewPath("/etc/hosts")
+		info, err := source.Stat()
+		if err != nil {
+			t.Skip("the system has no /etc/hosts")
+		}
+		owner, ok := info.Owner()
+		require.True(t, ok)
+		if owner.UID == os.Geteuid() {
+			t.Skip("/etc/hosts belongs to the process")
+		}
+
+		dst := setupTempDir(t).JoinStrings("hosts")
+		err = CopyWithOptions(source, dst, CopyOptions{PreserveOwner: true})
+		require.ErrorIs(t, err, ErrPermissionDenied)
+		requireLExists(t, false, dst, "no file with another owner remains")
+	})
+
+	t.Run("Unsupported on Windows", func(t *testing.T) {
+		t.Parallel()
+
+		if !runningOnWindows {
+			t.Skip("the platform supports owners")
+		}
+
+		root := setupTempDir(t)
+		file := writeTempFile(t, root, "file.txt", "content")
+		dst := root.JoinStrings("dst")
+
+		err := CopyWithOptions(file, dst, CopyOptions{PreserveOwner: true})
+		require.ErrorIs(t, err, ErrUnsupported)
+		requireLExists(t, false, dst, "nothing is created")
+	})
+}
+
+func TestMoveWithOptions_PreserveOwner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Symlink keeps its owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root := setupTempDir(t)
+		writeTempFile(t, root, "target.txt", "content")
+		link := createTempSymlinkAbs(t, root, "target.txt", "link")
+		setGroupOfTree(t, root, []string{"link"}, otherGroup(t, defaultGroup(t, root)))
+		owner := ownerOf(t, link)
+
+		moved := root.JoinStrings("moved")
+		require.NoError(t, MoveWithOptions(link, moved, MoveOptions{PreserveOwner: true}))
+		require.Equal(t, owner, ownerOf(t, moved))
+		requireLExists(t, false, link)
+	})
+
+	t.Run("Copied entries keep their owner", func(t *testing.T) {
+		t.Parallel()
+		skipWithoutOwners(t)
+
+		root := setupTempDir(t)
+		src := createTempDir(t, root, "src")
+		writeTempFile(t, root, "src/file.txt", "content")
+		createTempSymlinkAbs(t, root, "src/file.txt", "src/link")
+
+		names := []string{"", "file.txt", "link"}
+		setGroupOfTree(t, src, names, otherGroup(t, defaultGroup(t, root)))
+		owners := map[string]Owner{}
+		for _, name := range names {
+			owners[name] = ownerOf(t, src.JoinStrings(name))
+		}
+
+		dst := root.JoinStrings("dst")
+		require.NoError(t, move(crossDeviceFS{}, src, dst, MoveOptions{PreserveOwner: true}))
+		requireLExists(t, false, src)
+
+		for _, name := range names {
+			require.Equal(t, owners[name], ownerOf(t, dst.JoinStrings(name)), name)
+		}
+	})
+
+	t.Run("Hard linked file needs no owner", func(t *testing.T) {
+		t.Parallel()
+
+		root := setupTempDir(t)
+		file := writeTempFile(t, root, "file.txt", "content")
+		moved := root.JoinStrings("moved")
+
+		require.NoError(t, MoveWithOptions(file, moved, MoveOptions{PreserveOwner: true}))
+		requireLExists(t, false, file)
+		requireLExists(t, true, moved)
+	})
+
+	t.Run("Copy is unsupported on Windows", func(t *testing.T) {
+		t.Parallel()
+
+		if !runningOnWindows {
+			t.Skip("the platform supports owners")
+		}
+
+		root := setupTempDir(t)
+		file := writeTempFile(t, root, "file.txt", "content")
+		dst := root.JoinStrings("dst")
+
+		err := move(crossDeviceFS{}, file, dst, MoveOptions{PreserveOwner: true})
+		require.ErrorIs(t, err, ErrUnsupported)
+		requireLExists(t, false, dst, "nothing is created")
+		requireLExists(t, true, file, "the source stays")
 	})
 }

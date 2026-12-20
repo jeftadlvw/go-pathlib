@@ -93,8 +93,9 @@ func (p *Path) GlobContext(ctx context.Context, pattern string) ([]*Path, error)
 //
 // Directories below the deepest level pattern can match are not read. "*" and
 // "?" never match "/", so a pattern without "**", character classes, and
-// alternatives only matches paths with as many names as the pattern. "*" reads this directory
-// alone, and "src/*.go" reads this directory and its direct subdirectories.
+// alternatives only matches paths with as many names as the pattern. "*" reads
+// this directory alone, and "src/*.go" reads this directory and its direct
+// subdirectories.
 //
 // A missing path returns [ErrNotExist], and an existing non-directory returns
 // [ErrNotDir]. An empty pattern returns [ErrEmptyPattern], a malformed pattern
@@ -283,8 +284,9 @@ func sortSliceOfPaths(paths []*Path) []*Path {
 }
 
 // validateGlob checks the arguments of a glob below p in fsys. It returns the
-// errors of [requireDir], [ErrEmptyPattern] for an empty pattern, [ErrBadPattern] for
-// a malformed pattern, and [ErrInvalidFilter] for an unknown filter.
+// errors of [requireDir], [ErrEmptyPattern] for an empty pattern,
+// [ErrBadPattern] for a malformed pattern, and [ErrInvalidFilter] for an
+// unknown filter.
 func validateGlob(fsys fileSystem, p *Path, pattern string, options GlobOptions) error {
 	err := requireDir(fsys, p)
 	if err != nil {
@@ -307,10 +309,11 @@ func validateGlob(fsys fileSystem, p *Path, pattern string, options GlobOptions)
 	return nil
 }
 
-// globWalkFunc returns the walkEntryFunc of a glob below root in fsys. It passes every
-// entry that matches pattern to yield, and ends the walk with [SkipAll] when
-// yield returns false or the limit of options is reached. SkipAll ends the walk
-// without an error, so yield is never called again after either.
+// globWalkFunc returns the walkEntryFunc of a glob below root in fsys. It
+// passes every entry that matches pattern to yield, and ends the walk with
+// [SkipAll] when yield returns false or the limit of options is reached.
+// SkipAll ends the walk without an error, so yield is never called again
+// after either.
 func globWalkFunc(
 	fsys fileSystem, root *Path, pattern string, options GlobOptions, yield func(*Path, error) bool,
 ) walkEntryFunc {
@@ -349,8 +352,9 @@ func globWalkFunc(
 }
 
 // matchGlobEntry reports whether entry, found while globbing root in fsys,
-// passes the filter of options and matches pattern. It returns [SkipDir] next to the
-// result when nothing below entry can match, because entry lies at maxDepth.
+// passes the filter of options and matches pattern. It returns [SkipDir] next
+// to the result when nothing below entry can match, because entry lies at
+// maxDepth.
 func matchGlobEntry(
 	fsys fileSystem, root, entry *Path, dirEntry fs.DirEntry, pattern string, options GlobOptions, maxDepth int,
 ) (bool, error) {

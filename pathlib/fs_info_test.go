@@ -3,6 +3,7 @@ package pathlib
 import (
 	"os"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -104,4 +105,65 @@ func TestFileInfo_SameFile(t *testing.T) {
 	require.True(t, fileInfo.SameFile(linkInfo), "a followed symlink is its target")
 	require.False(t, fileInfo.SameFile(otherInfo))
 	require.False(t, fileInfo.SameFile(nil))
+}
+
+func TestFileInfo_Owner(t *testing.T) {
+	t.Parallel()
+
+	t.Run("File of the process", func(t *testing.T) {
+		t.Parallel()
+
+		file := writeTempFile(t, setupTempDir(t), "file.txt", "content")
+		info, err := file.Stat()
+		require.NoError(t, err)
+
+		owner, ok := info.Owner()
+		if runningOnWindows {
+			require.False(t, ok, "Windows has no numeric owners")
+			require.Equal(t, Owner{}, owner)
+			return
+		}
+
+		require.True(t, ok)
+		require.Equal(t, os.Geteuid(), owner.UID)
+	})
+
+	t.Run("No data of the operating system", func(t *testing.T) {
+		t.Parallel()
+
+		fsys := fstest.MapFS{"file.txt": &fstest.MapFile{Data: []byte("content")}}
+		fsInfo, err := fsys.Stat("file.txt")
+		require.NoError(t, err)
+
+		owner, ok := newFileInfo(fsInfo).Owner()
+		require.False(t, ok)
+		require.Equal(t, Owner{}, owner)
+	})
+
+	t.Run("Data without numeric IDs", func(t *testing.T) {
+		t.Parallel()
+
+		// The fields carry the names of syscall.Dir on Plan 9.
+		sys := &struct{ Uid, Gid string }{"glenda", "sys"} //nolint:revive // Owner reads these names.
+		fsys := fstest.MapFS{"file.txt": &fstest.MapFile{Sys: sys}}
+		fsInfo, err := fsys.Stat("file.txt")
+		require.NoError(t, err)
+
+		_, ok := newFileInfo(fsInfo).Owner()
+		require.False(t, ok, "Plan 9 holds names of users")
+	})
+
+	t.Run("Data with numeric IDs", func(t *testing.T) {
+		t.Parallel()
+
+		// The fields carry the names of syscall.Stat_t on Unix.
+		sys := &struct{ Uid, Gid uint32 }{1000, 100} //nolint:revive // Owner reads these names.
+		fsys := fstest.MapFS{"file.txt": &fstest.MapFile{Sys: sys}}
+		fsInfo, err := fsys.Stat("file.txt")
+		require.NoError(t, err)
+
+		owner, ok := newFileInfo(fsInfo).Owner()
+		require.True(t, ok)
+		require.Equal(t, Owner{UID: 1000, GID: 100}, owner)
+	})
 }
