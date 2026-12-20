@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/invopop/jsonschema v0.14.0
-	github.com/jeftadlvw/go-pathlib v0.0.7
+	github.com/jeftadlvw/go-pathlib v0.0.8
 	github.com/stretchr/testify v1.11.1
 )
 

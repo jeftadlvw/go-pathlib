@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/go-playground/validator/v10 v10.30.6
-	github.com/jeftadlvw/go-pathlib v0.0.7
+	github.com/jeftadlvw/go-pathlib v0.0.8
 	github.com/stretchr/testify v1.11.1
 )
 
