@@ -1,6 +1,7 @@
 package pathlib
 
 import (
+	"os"
 	"runtime"
 	"testing"
 
@@ -154,6 +155,72 @@ func TestSetMode(t *testing.T) {
 		nonExistent := root.JoinStrings("does_not_exist")
 		err := SetMode(nonExistent, 0o644)
 		require.ErrorIs(t, err, ErrNotExist)
+	})
+}
+
+// setupModeSymlinks creates a file below dir, the symlink "link" to it, and the
+// symlink "chain" to "link", and returns the three paths in this order. The
+// file is made writable again at the end of the test, so a read-only file does
+// not block the removal of dir on Windows.
+func setupModeSymlinks(t *testing.T, dir *Path) (*Path, *Path, *Path) {
+	t.Helper()
+
+	file := writeTempFile(t, dir, "file.txt", "content")
+	link := createTempSymlinkRel(t, dir, "file.txt", "link")
+	chain := createTempSymlinkRel(t, dir, "link", "chain")
+	t.Cleanup(func() { _ = os.Chmod(file.String(), 0o600) })
+
+	return file, link, chain
+}
+
+// requireModeFollowed asserts that file has the mode SetMode gave it with
+// mode through a symlink, and that the symlink link itself kept its mode.
+func requireModeFollowed(t *testing.T, file, link *Path, linkMode, mode FileMode) {
+	t.Helper()
+
+	info, err := os.Stat(file.String())
+	require.NoError(t, err)
+	require.Equal(t, effectiveFileMode(mode), info.Mode().Perm(), "the target gets the mode")
+
+	linkInfo, err := os.Lstat(link.String())
+	require.NoError(t, err)
+	require.Equal(t, ModeSymlink, linkInfo.Mode().Type())
+	require.Equal(t, linkMode, linkInfo.Mode().Perm(), "the symlink keeps its mode")
+}
+
+func TestSetMode_FollowsSymlinks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Chain of symlinks", func(t *testing.T) {
+		t.Parallel()
+
+		file, link, chain := setupModeSymlinks(t, setupTempDir(t))
+		linkInfo, err := os.Lstat(link.String())
+		require.NoError(t, err)
+
+		require.NoError(t, SetMode(chain, 0o400))
+		requireModeFollowed(t, file, link, linkInfo.Mode().Perm(), 0o400)
+
+		require.NoError(t, SetMode(link, 0o600))
+		requireModeFollowed(t, file, link, linkInfo.Mode().Perm(), 0o600)
+	})
+
+	t.Run("Broken symlink", func(t *testing.T) {
+		t.Parallel()
+
+		link := createTempSymlinkRel(t, setupTempDir(t), "missing.txt", "link")
+
+		require.ErrorIs(t, SetMode(link, 0o600), ErrNotExist)
+	})
+
+	t.Run("Loop of symlinks", func(t *testing.T) {
+		t.Parallel()
+
+		dir := setupTempDir(t)
+		createTempSymlinkRel(t, dir, "b", "a")
+		createTempSymlinkRel(t, dir, "a", "b")
+
+		require.Error(t, SetMode(dir.JoinStrings("a"), 0o600))
 	})
 }
 

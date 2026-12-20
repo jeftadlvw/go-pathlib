@@ -36,12 +36,19 @@ func DefaultDirMode() FileMode {
 	return effectiveDirMode(posixDefaultDirMode)
 }
 
-// SetMode sets the mode of path to mode. It wraps [os.Chmod] and follows
-// symlinks. The setuid and setgid bits are set reliably.
+// SetMode sets the mode of path to mode and follows symlinks on every
+// platform. The setuid and setgid bits are set reliably. An NTFS junction, a
+// link to a directory that exists on Windows alone, counts as no symlink and
+// changes itself.
 //
 // A mode with bits outside [ModePerm] and [ModeSpecial] returns
-// [ErrInvalidFileMode]. A missing path returns [ErrNotExist], and denied access
-// returns [ErrPermissionDenied]. Any other failure returns [ErrSetMode].
+// [ErrInvalidFileMode]. A missing path or a broken symlink returns
+// [ErrNotExist], and denied access returns [ErrPermissionDenied]. Any other
+// failure, such as a loop of symlinks, returns [ErrSetMode].
+//
+// SetMode wraps [os.Chmod]. os.Chmod changes a symlink itself on Windows, so
+// on Windows SetMode resolves the symlinks of path first and changes the entry
+// they lead to.
 func SetMode(path *Path, mode FileMode) error {
 	return setMode(hostFS{}, path, mode)
 }
@@ -69,19 +76,39 @@ func effectiveDirMode(mode FileMode) FileMode {
 	return windowsDirMode
 }
 
-// setMode sets the mode of path in fsys to mode, as [SetMode] does.
+// setMode sets the mode of path in fsys to mode, as [SetMode] does. Errors
+// report path, also where a symlink of path led to another entry.
 func setMode(fsys fileSystem, path *Path, mode FileMode) error {
 	err := checkModeBits(mode, path)
 	if err != nil {
 		return err
 	}
 
-	err = fsys.chmod(path, mode)
+	target, err := modeTarget(fsys, path)
+	if err != nil {
+		return osErr(ErrSetMode, err, *path)
+	}
+
+	err = fsys.chmod(target, mode)
 	if err != nil {
 		return osErr(ErrSetMode, err, *path)
 	}
 
 	return nil
+}
+
+// modeTarget returns the path whose mode fsys.chmod changes, so the mode of
+// the entry path leads to changes. On Unix, chmod follows symlinks itself, and
+// path is returned. On Windows, os.Chmod and os.Root.Chmod change a symlink
+// itself, so path is returned with its symlinks resolved, as
+// fsys.evalSymlinks resolves them. A symlink in a Root that leads outside it
+// then returns [ErrOutsideRoot].
+func modeTarget(fsys fileSystem, path *Path) (*Path, error) {
+	if !runningOnWindows {
+		return path, nil
+	}
+
+	return fsys.evalSymlinks(path)
 }
 
 // checkModeBits returns [ErrInvalidFileMode] for path if mode has bits outside

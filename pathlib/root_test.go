@@ -37,6 +37,9 @@ type hostileTree struct {
 
 	// secret is the file in outside.
 	secret *Path
+
+	// secretMode is the mode of secret after the setup.
+	secretMode FileMode
 }
 
 // secretContent is the content of the secret file outside a hostileTree.
@@ -73,15 +76,18 @@ func setupHostileTree(t *testing.T) *hostileTree {
 	createTempSymlinkRel(t, dir, "../../outside/secret.txt", "dir/up")
 	createTempSymlinkRel(t, dir, "dir", "in")
 
+	info, err := os.Stat(secret.String())
+	require.NoError(t, err)
+
 	root, err := OpenRoot(dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = root.Close() })
 
-	return &hostileTree{root: root, dir: dir, outside: outside, secret: secret}
+	return &hostileTree{root: root, dir: dir, outside: outside, secret: secret, secretMode: info.Mode()}
 }
 
 // requireOutsideUntouched asserts that the outside directory of tree holds the
-// secret file alone, with its content.
+// secret file alone, with its content and mode.
 func (h *hostileTree) requireOutsideUntouched(t *testing.T) {
 	t.Helper()
 
@@ -93,6 +99,10 @@ func (h *hostileTree) requireOutsideUntouched(t *testing.T) {
 	content, err := os.ReadFile(h.secret.String())
 	require.NoError(t, err)
 	require.Equal(t, secretContent, string(content))
+
+	info, err := os.Stat(h.secret.String())
+	require.NoError(t, err)
+	require.Equal(t, h.secretMode, info.Mode(), "the mode of the secret file changed")
 }
 
 // rootOperations returns every operation of a Root that follows the name or
@@ -876,6 +886,27 @@ func TestRoot_ModesAndTimes(t *testing.T) {
 	info, err = root.Stat(file)
 	require.NoError(t, err)
 	require.True(t, info.ModTime().Equal(modTime))
+}
+
+func TestRoot_SetModeFollowsSymlinks(t *testing.T) {
+	t.Parallel()
+
+	dir := setupTempDir(t)
+	file, link, _ := setupModeSymlinks(t, dir)
+	createTempSymlinkRel(t, dir, "b", "a")
+	createTempSymlinkRel(t, dir, "a", "b")
+	linkInfo, err := os.Lstat(link.String())
+	require.NoError(t, err)
+
+	root, err := OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+
+	require.NoError(t, root.SetMode(NewPathFromPosix("chain"), 0o400))
+	requireModeFollowed(t, file, link, linkInfo.Mode().Perm(), 0o400)
+
+	require.ErrorIs(t, root.SetMode(NewPathFromPosix("missing"), 0o600), ErrNotExist)
+	require.Error(t, root.SetMode(NewPathFromPosix("a"), 0o600), "a loop of symlinks")
 }
 
 func TestRoot_Owner(t *testing.T) {

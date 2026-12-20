@@ -249,9 +249,16 @@ func (r *Root) RemoveWithOptions(name *Path, options RemoveOptions) error {
 	return removeWithOptions(r.fsys, name, options)
 }
 
-// SetMode sets the mode of name below the root, as [SetMode] does. It wraps
-// [os.Root.Chmod]. A name outside the root returns [ErrOutsideRoot], and the
-// errors of SetMode apply.
+// SetMode sets the mode of name below the root, as [SetMode] does, and follows
+// symlinks below the root on every platform.
+//
+// A name outside the root returns [ErrOutsideRoot], and on Windows so does a
+// symlink that leads outside it. More than 40 symlinks in a row return
+// [ErrResolve] on Windows. The errors of SetMode apply.
+//
+// Root.SetMode wraps [os.Root.Chmod], which changes a symlink itself on
+// Windows as os.Chmod does. It resolves the symlinks as SetMode does, through
+// the root.
 func (r *Root) SetMode(name *Path, mode FileMode) error {
 	return setMode(r.fsys, name, mode)
 }
